@@ -7,8 +7,10 @@ import {
   useSearchParams,
 } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
+import { exportExpensesCsv } from '../api/expenses.js';
 import AddMemberForm from '../components/AddMemberForm.jsx';
 import BalanceList from '../components/BalanceList.jsx';
+import CategoryTotals from '../components/CategoryTotals.jsx';
 import ErrorCard from '../components/ErrorCard.jsx';
 import ExpenseList from '../components/ExpenseList.jsx';
 import MemberList from '../components/MemberList.jsx';
@@ -18,7 +20,7 @@ import SettleUpList from '../components/SettleUpList.jsx';
 import Spinner from '../components/Spinner.jsx';
 import Toast from '../components/Toast.jsx';
 import { useBalances } from '../hooks/useBalances.js';
-import { useGroup } from '../hooks/useGroups.js';
+import { useGroup, useRemoveMember } from '../hooks/useGroups.js';
 import { useSettlements } from '../hooks/useSettlements.js';
 
 const TABS = [
@@ -42,13 +44,58 @@ function ListSkeleton({ label, rows = 3 }) {
   );
 }
 
+function ExportCsvButton({ groupId, onToast }) {
+  const [exporting, setExporting] = useState(false);
+
+  async function handleExport() {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const { csv, filename } = await exportExpensesCsv(groupId);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      onToast?.(
+        error?.message || 'Could not export expenses. Please try again.',
+        'error',
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={handleExport}
+      disabled={exporting}
+      className="inline-flex items-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500 disabled:cursor-not-allowed disabled:opacity-60"
+    >
+      {exporting && (
+        <Spinner label="Exporting expenses" className="mr-2 h-4 w-4" />
+      )}
+      {exporting ? 'Exporting…' : 'Export CSV'}
+    </button>
+  );
+}
+
 function ExpensesTab({ groupId, currentUserId, showToast }) {
   return (
-    <ExpenseList
-      groupId={groupId}
-      currentUserId={currentUserId}
-      onToast={showToast}
-    />
+    <div className="space-y-6">
+      <CategoryTotals groupId={groupId} />
+      <ExpenseList
+        groupId={groupId}
+        currentUserId={currentUserId}
+        onToast={showToast}
+      />
+    </div>
   );
 }
 
@@ -156,7 +203,22 @@ function BalancesTab({ groupId, showToast }) {
   );
 }
 
-function MembersTab({ groupId, members, showToast }) {
+function MembersTab({
+  groupId,
+  members,
+  createdById,
+  currentUserId,
+  showToast,
+}) {
+  const navigate = useNavigate();
+  const balancesQuery = useBalances(groupId);
+  const removeMember = useRemoveMember(groupId);
+  const nets = {};
+  for (const entry of balancesQuery.data?.members ?? []) {
+    const id = entry.user?.id ?? entry.user;
+    if (id) nets[id] = entry.netPaise;
+  }
+
   return (
     <div className="space-y-6">
       <section aria-labelledby="members-heading">
@@ -167,7 +229,17 @@ function MembersTab({ groupId, members, showToast }) {
           Members
         </h2>
         <div className="mt-3">
-          <MemberList members={members} />
+          <MemberList
+            members={members}
+            createdById={createdById}
+            currentUserId={currentUserId}
+            nets={nets}
+            balancesPending={balancesQuery.isPending}
+            balancesError={balancesQuery.isError}
+            removeMember={removeMember}
+            onToast={showToast}
+            onSelfRemoved={() => navigate('/')}
+          />
         </div>
       </section>
       <section aria-labelledby="add-member-heading">
@@ -261,12 +333,15 @@ export default function GroupDetail() {
           </p>
         </div>
         {tab === 'expenses' && (
-          <Link
-            to={`/groups/${groupId}/expenses/new`}
-            className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
-          >
-            Add expense
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <ExportCsvButton groupId={groupId} onToast={showToast} />
+            <Link
+              to={`/groups/${groupId}/expenses/new`}
+              className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+            >
+              Add expense
+            </Link>
+          </div>
         )}
       </div>
 
@@ -308,6 +383,8 @@ export default function GroupDetail() {
           <MembersTab
             groupId={groupId}
             members={members}
+            createdById={group?.createdBy?.id ?? group?.createdBy}
+            currentUserId={user?.id}
             showToast={showToast}
           />
         )}

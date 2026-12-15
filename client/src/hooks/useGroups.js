@@ -1,5 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { addMember, createGroup, getGroup, listGroups } from '../api/groups.js';
+import {
+  addMember,
+  createGroup,
+  getGroup,
+  listGroups,
+  removeMember,
+} from '../api/groups.js';
 
 export function useGroups() {
   return useQuery({
@@ -31,6 +37,19 @@ export function useAddMember() {
     onSuccess: (_group, { groupId }) =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: ['group', groupId] }),
+        queryClient.invalidateQueries({ queryKey: ['groups'] }),
+      ]),
+  });
+}
+
+export function useRemoveMember(groupId) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId) => removeMember(groupId, userId),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['group', groupId] }),
+        queryClient.invalidateQueries({ queryKey: ['balances', groupId] }),
         queryClient.invalidateQueries({ queryKey: ['groups'] }),
       ]),
   });
