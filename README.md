@@ -325,16 +325,14 @@ The app runs on three free tiers: MongoDB Atlas (database), Render (API) and Ver
 ### Vercel (frontend)
 
 1. Import the repo; root directory `client`; framework preset Vite (build `npm run build`, output `dist`). The lockfile lives at the repo root (npm workspaces), so do not add a separate lockfile under `client/`.
-2. `client/vercel.json` rewrites `/api/*` to the Render URL and then falls back to `/index.html` for SPA deep links. Put the deployed Render URL in the first rewrite's destination: _to be filled after deployment_.
-
-<!-- fill: replace the placeholder destination in client/vercel.json with the Render service URL, e.g. https://<service>.onrender.com/api/:path* -->
+2. `client/vercel.json` rewrites `/api/*` to the deployed Render API (`https://hisaab-9t2b.onrender.com/api/:path*`) and then falls back to `/index.html` for SPA deep links:
 
 ```json
 {
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://hisaab-api.onrender.com/api/:path*"
+      "destination": "https://hisaab-9t2b.onrender.com/api/:path*"
     },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
@@ -349,7 +347,7 @@ Run `npm run seed` once from the repo root with the Atlas `MONGODB_URI` in `serv
 
 ### Post-deploy smoke test
 
-1. `GET <Render URL>/api/health` returns `{ "status": "ok", "db": "up" }`. Render URL: _to be filled after deployment_.
+1. `GET https://hisaab-9t2b.onrender.com/api/health` returns `{ "status": "ok", "db": "up" }`.
 2. Log in on the Vercel URL as `aarav@demo.in` / `demo1234`; "Goa trip" shows "You are owed ₹800.00". Vercel URL: _to be filled after deployment_.
 3. Open Balances; the three transfers from A5 appear (Diya → Aarav ₹800, Chetan → Bhavya ₹200, Diya → Bhavya ₹100).
 4. Hard-refresh on `/groups/<id>`; the page loads, so the SPA fallback rewrite works.
@@ -400,7 +398,7 @@ npm run build                             # client production build
 
 ### Manual end-to-end script (deployed app)
 
-Run on the live app: Vercel URL _to be filled after deployment_; Render URL _to be filled after deployment_.
+Run on the live app: Vercel URL _to be filled after deployment_; Render API <https://hisaab-9t2b.onrender.com>.
 
 1. Register two users in two browsers (one normal, one private window).
 2. User 1 creates "Goa trip" and adds user 2 by email; user 2 refreshes and sees it.
