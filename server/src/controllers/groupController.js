@@ -19,3 +19,11 @@ export async function addMember(req, res) {
   const group = await groupService.addMember(req.group, req.valid.body.email);
   res.status(201).json(group);
 }
+
+export async function removeMember(req, res) {
+  const group = await groupService.removeMember(
+    req.group,
+    req.valid.params.userId,
+  );
+  res.status(200).json(group);
+}

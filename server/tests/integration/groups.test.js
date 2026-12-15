@@ -350,3 +350,363 @@ describe('POST /api/groups/:groupId/members', () => {
     expect(fetched.body.members).toHaveLength(50);
   }, 30000);
 });
+
+async function setupRemovalGroup() {
+  const { user: aarav } = await createUser({
+    name: 'Aarav',
+    email: 'aarav@example.com',
+  });
+  const { user: bhavya } = await createUser({
+    name: 'Bhavya',
+    email: 'bhavya@example.com',
+  });
+  const { user: chetan } = await createUser({
+    name: 'Chetan',
+    email: 'chetan@example.com',
+  });
+  const { user: diya } = await createUser({
+    name: 'Diya',
+    email: 'diya@example.com',
+  });
+  const group = await createGroup({
+    name: 'Goa trip',
+    creator: aarav,
+    members: [bhavya, chetan, diya],
+  });
+  return { aarav, bhavya, chetan, diya, group };
+}
+
+describe('DELETE /api/groups/:groupId/members/:userId', () => {
+  it('removes a settled-up member, keeps remaining nets summing to 0 and preserves history', async () => {
+    const { aarav, bhavya, chetan, diya, group } = await setupRemovalGroup();
+    const aaravAgent = createAuthedAgent(aarav);
+    const bhavyaAgent = createAuthedAgent(bhavya);
+
+    const dinner = await aaravAgent
+      .post(`/api/groups/${group._id}/expenses`)
+      .send({
+        description: 'Dinner',
+        amountPaise: 10000,
+        paidBy: id(aarav),
+        splitType: 'equal',
+        participants: [{ user: id(aarav) }, { user: id(bhavya) }],
+      });
+    expect(dinner.status).toBe(201);
+
+    const cab = await aaravAgent
+      .post(`/api/groups/${group._id}/expenses`)
+      .send({
+        description: 'Cab',
+        amountPaise: 20000,
+        paidBy: id(chetan),
+        splitType: 'equal',
+        participants: [{ user: id(chetan) }, { user: id(diya) }],
+      });
+    expect(cab.status).toBe(201);
+
+    const settlement = await bhavyaAgent
+      .post(`/api/groups/${group._id}/settlements`)
+      .send({
+        from: id(bhavya),
+        to: id(aarav),
+        amountPaise: 5000,
+      });
+    expect(settlement.status).toBe(201);
+
+    const before = await aaravAgent.get(`/api/groups/${group._id}/balances`);
+    expect(before.status).toBe(200);
+    expect(
+      before.body.members.find((member) => member.user.id === id(bhavya))
+        .netPaise,
+    ).toBe(0);
+
+    const removed = await createAuthedAgent(chetan).delete(
+      `/api/groups/${group._id}/members/${bhavya._id}`,
+    );
+    expect(removed.status).toBe(200);
+    expect(removed.body).toEqual({
+      id: String(group._id),
+      name: 'Goa trip',
+      members: [
+        { id: id(aarav), name: 'Aarav', email: 'aarav@example.com' },
+        { id: id(chetan), name: 'Chetan', email: 'chetan@example.com' },
+        { id: id(diya), name: 'Diya', email: 'diya@example.com' },
+      ],
+      createdBy: { id: id(aarav), name: 'Aarav' },
+      createdAt: expect.any(String),
+      updatedAt: expect.any(String),
+    });
+
+    const removedAccess = await bhavyaAgent.get(`/api/groups/${group._id}`);
+    expect(removedAccess.status).toBe(404);
+    expect(removedAccess.body.error.code).toBe('GROUP_NOT_FOUND');
+
+    const balances = await aaravAgent.get(`/api/groups/${group._id}/balances`);
+    expect(balances.status).toBe(200);
+    expect(balances.body.members).toEqual([
+      { user: { id: id(aarav), name: 'Aarav' }, netPaise: 0 },
+      { user: { id: id(chetan), name: 'Chetan' }, netPaise: 10000 },
+      { user: { id: id(diya), name: 'Diya' }, netPaise: -10000 },
+    ]);
+    expect(
+      balances.body.members.reduce((sum, member) => sum + member.netPaise, 0),
+    ).toBe(0);
+
+    const historicalExpense = await aaravAgent.get(
+      `/api/expenses/${dinner.body.id}`,
+    );
+    expect(historicalExpense.status).toBe(200);
+    expect(historicalExpense.body.paidBy).toEqual({
+      id: id(aarav),
+      name: 'Aarav',
+    });
+    expect(historicalExpense.body.splits).toEqual([
+      {
+        user: { id: id(aarav), name: 'Aarav' },
+        amountPaise: 5000,
+        input: null,
+      },
+      {
+        user: { id: id(bhavya), name: 'Bhavya' },
+        amountPaise: 5000,
+        input: null,
+      },
+    ]);
+
+    const settlements = await aaravAgent.get(
+      `/api/groups/${group._id}/settlements`,
+    );
+    expect(settlements.status).toBe(200);
+    expect(settlements.body.items).toHaveLength(1);
+    expect(settlements.body.items[0].from).toEqual({
+      id: id(bhavya),
+      name: 'Bhavya',
+    });
+
+    const patchOld = await aaravAgent
+      .patch(`/api/expenses/${dinner.body.id}`)
+      .send({
+        description: 'Dinner edited',
+        amountPaise: 10000,
+        paidBy: id(aarav),
+        splitType: 'equal',
+        participants: [{ user: id(aarav) }, { user: id(bhavya) }],
+      });
+    expect(patchOld.status).toBe(422);
+    expect(patchOld.body.error.code).toBe('INVALID_PARTICIPANT');
+
+    const patchReassigned = await aaravAgent
+      .patch(`/api/expenses/${dinner.body.id}`)
+      .send({
+        description: 'Dinner reassigned',
+        amountPaise: 10000,
+        paidBy: id(aarav),
+        splitType: 'equal',
+        participants: [{ user: id(aarav) }],
+      });
+    expect(patchReassigned.status).toBe(200);
+    expect(patchReassigned.body.updatedBy).toEqual({
+      id: id(aarav),
+      name: 'Aarav',
+    });
+
+    const readded = await aaravAgent
+      .post(`/api/groups/${group._id}/members`)
+      .send({ email: 'bhavya@example.com' });
+    expect(readded.status).toBe(201);
+    expect(readded.body.members).toHaveLength(4);
+    expect(
+      readded.body.members.some(
+        (member) =>
+          member.id === id(bhavya) && member.email === 'bhavya@example.com',
+      ),
+    ).toBe(true);
+
+    const accessRestored = await bhavyaAgent.get(`/api/groups/${group._id}`);
+    expect(accessRestored.status).toBe(200);
+  });
+
+  it('allows a non-creator to remove themselves when settled up, even as the last non-creator', async () => {
+    const { user: aarav } = await createUser({
+      name: 'Aarav',
+      email: 'aarav@example.com',
+    });
+    const { user: bhavya } = await createUser({
+      name: 'Bhavya',
+      email: 'bhavya@example.com',
+    });
+    const group = await createGroup({
+      name: 'Flat',
+      creator: aarav,
+      members: [bhavya],
+    });
+    const bhavyaAgent = createAuthedAgent(bhavya);
+
+    const res = await bhavyaAgent.delete(
+      `/api/groups/${group._id}/members/${bhavya._id}`,
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.members).toEqual([
+      { id: id(aarav), name: 'Aarav', email: 'aarav@example.com' },
+    ]);
+    expect(res.body.createdBy).toEqual({ id: id(aarav), name: 'Aarav' });
+
+    const denied = await bhavyaAgent.get(`/api/groups/${group._id}`);
+    expect(denied.status).toBe(404);
+    expect(denied.body.error.code).toBe('GROUP_NOT_FOUND');
+  });
+
+  it('returns 404 MEMBER_NOT_FOUND when the target is not a member', async () => {
+    const { aarav, group } = await setupRemovalGroup();
+    const { user: outsider } = await createUser();
+    const agent = createAuthedAgent(aarav);
+
+    const notMember = await agent.delete(
+      `/api/groups/${group._id}/members/${outsider._id}`,
+    );
+    expect(notMember.status).toBe(404);
+    expect(notMember.body.error.code).toBe('MEMBER_NOT_FOUND');
+
+    const unknownUser = await agent.delete(
+      `/api/groups/${group._id}/members/${new mongoose.Types.ObjectId()}`,
+    );
+    expect(unknownUser.status).toBe(404);
+    expect(unknownUser.body.error.code).toBe('MEMBER_NOT_FOUND');
+
+    const fetched = await agent.get(`/api/groups/${group._id}`);
+    expect(fetched.body.members).toHaveLength(4);
+  });
+
+  it('returns 422 CANNOT_REMOVE_CREATOR before the balance check', async () => {
+    const { aarav, bhavya, group } = await setupRemovalGroup();
+    const aaravAgent = createAuthedAgent(aarav);
+    const bhavyaAgent = createAuthedAgent(bhavya);
+
+    const expense = await aaravAgent
+      .post(`/api/groups/${group._id}/expenses`)
+      .send({
+        description: 'Dinner',
+        amountPaise: 10000,
+        paidBy: id(aarav),
+        splitType: 'equal',
+        participants: [{ user: id(aarav) }, { user: id(bhavya) }],
+      });
+    expect(expense.status).toBe(201);
+
+    const byOther = await bhavyaAgent.delete(
+      `/api/groups/${group._id}/members/${aarav._id}`,
+    );
+    expect(byOther.status).toBe(422);
+    expect(byOther.body.error.code).toBe('CANNOT_REMOVE_CREATOR');
+
+    const bySelf = await aaravAgent.delete(
+      `/api/groups/${group._id}/members/${aarav._id}`,
+    );
+    expect(bySelf.status).toBe(422);
+    expect(bySelf.body.error.code).toBe('CANNOT_REMOVE_CREATOR');
+
+    const fetched = await aaravAgent.get(`/api/groups/${group._id}`);
+    expect(fetched.body.members).toHaveLength(4);
+  });
+
+  it('returns 422 MEMBER_HAS_BALANCE with details.netPaise when the member owes money', async () => {
+    const { aarav, bhavya, group } = await setupRemovalGroup();
+    const agent = createAuthedAgent(aarav);
+
+    const expense = await agent.post(`/api/groups/${group._id}/expenses`).send({
+      description: 'Dinner',
+      amountPaise: 10000,
+      paidBy: id(aarav),
+      splitType: 'equal',
+      participants: [{ user: id(aarav) }, { user: id(bhavya) }],
+    });
+    expect(expense.status).toBe(201);
+
+    const res = await agent.delete(
+      `/api/groups/${group._id}/members/${bhavya._id}`,
+    );
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe('MEMBER_HAS_BALANCE');
+    expect(res.body.error.details).toEqual({ netPaise: -5000 });
+
+    const fetched = await agent.get(`/api/groups/${group._id}`);
+    expect(fetched.body.members).toHaveLength(4);
+  });
+
+  it('returns 422 MEMBER_HAS_BALANCE with a positive netPaise when the member is owed money', async () => {
+    const { aarav, bhavya, group } = await setupRemovalGroup();
+    const agent = createAuthedAgent(aarav);
+
+    const expense = await agent.post(`/api/groups/${group._id}/expenses`).send({
+      description: 'Dinner',
+      amountPaise: 10000,
+      paidBy: id(bhavya),
+      splitType: 'equal',
+      participants: [{ user: id(aarav) }, { user: id(bhavya) }],
+    });
+    expect(expense.status).toBe(201);
+
+    const res = await createAuthedAgent(bhavya).delete(
+      `/api/groups/${group._id}/members/${bhavya._id}`,
+    );
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe('MEMBER_HAS_BALANCE');
+    expect(res.body.error.details).toEqual({ netPaise: 5000 });
+  });
+
+  it('returns 403 CSRF_HEADER_MISSING for DELETE without the CSRF header', async () => {
+    const { bhavya, group } = await setupRemovalGroup();
+    const res = await createAgent().raw.delete(
+      `/api/groups/${group._id}/members/${bhavya._id}`,
+    );
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('CSRF_HEADER_MISSING');
+  });
+
+  it('validates both ids and returns 404/401 for non-members, unknown groups and unauthenticated calls', async () => {
+    const { aarav, bhavya, group } = await setupRemovalGroup();
+    const agent = createAuthedAgent(aarav);
+    const { user: outsider } = await createUser();
+    const outsiderAgent = createAuthedAgent(outsider);
+
+    const badGroup = await agent.delete(
+      `/api/groups/not-an-id/members/${bhavya._id}`,
+    );
+    expect(badGroup.status).toBe(400);
+    expect(badGroup.body.error.code).toBe('VALIDATION_ERROR');
+    expect(badGroup.body.error.details).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: 'params.groupId' }),
+      ]),
+    );
+
+    const badUser = await agent.delete(
+      `/api/groups/${group._id}/members/not-an-id`,
+    );
+    expect(badUser.status).toBe(400);
+    expect(badUser.body.error.code).toBe('VALIDATION_ERROR');
+    expect(badUser.body.error.details).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: 'params.userId' }),
+      ]),
+    );
+
+    const nonMember = await outsiderAgent.delete(
+      `/api/groups/${group._id}/members/${bhavya._id}`,
+    );
+    expect(nonMember.status).toBe(404);
+    expect(nonMember.body.error.code).toBe('GROUP_NOT_FOUND');
+
+    const unknownGroup = await agent.delete(
+      `/api/groups/${new mongoose.Types.ObjectId()}/members/${bhavya._id}`,
+    );
+    expect(unknownGroup.status).toBe(404);
+    expect(unknownGroup.body.error.code).toBe('GROUP_NOT_FOUND');
+
+    const unauthenticated = await createAgent().delete(
+      `/api/groups/${group._id}/members/${bhavya._id}`,
+    );
+    expect(unauthenticated.status).toBe(401);
+    expect(unauthenticated.body.error.code).toBe('AUTH_REQUIRED');
+  });
+});

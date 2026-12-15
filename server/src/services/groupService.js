@@ -1,7 +1,7 @@
 import Group from '../models/Group.js';
 import User from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
-import { getMyNetsByGroup } from './balanceService.js';
+import { computeGroupNets, getMyNetsByGroup } from './balanceService.js';
 
 const MAX_MEMBERS = 50;
 
@@ -88,6 +88,42 @@ export async function addMember(group, email) {
     );
   }
   group.members.push(user._id);
+  await group.save();
+  await group.populate(GROUP_POPULATE);
+  return serializeGroup(group);
+}
+
+export async function removeMember(group, userId) {
+  const targetId = String(userId);
+  const isMember = group.members.some(
+    (memberId) => String(memberId) === targetId,
+  );
+  if (!isMember) {
+    throw new ApiError(
+      404,
+      'MEMBER_NOT_FOUND',
+      'Member not found in this group',
+    );
+  }
+  if (String(group.createdBy) === targetId) {
+    throw new ApiError(
+      422,
+      'CANNOT_REMOVE_CREATOR',
+      'The group creator cannot be removed',
+    );
+  }
+  const memberIds = group.members.map((memberId) => String(memberId));
+  const nets = await computeGroupNets(group._id, memberIds);
+  const netPaise = nets.find((entry) => entry.userId === targetId)?.net ?? 0;
+  if (netPaise !== 0) {
+    throw new ApiError(
+      422,
+      'MEMBER_HAS_BALANCE',
+      'Member must have a zero net balance before removal',
+      { netPaise },
+    );
+  }
+  group.members.pull(userId);
   await group.save();
   await group.populate(GROUP_POPULATE);
   return serializeGroup(group);
