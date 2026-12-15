@@ -9,10 +9,8 @@ const toObjectId = (id) => new mongoose.Types.ObjectId(String(id));
 const mapTotals = (rows = []) =>
   rows.map((row) => ({ userId: String(row._id), amountPaise: row.total }));
 
-export async function getBalances(group) {
-  await group.populate('members', 'name');
-  const memberIds = group.members.map((member) => String(member._id));
-  const groupObjectId = toObjectId(group._id);
+export async function computeGroupNets(groupId, memberIds) {
+  const groupObjectId = toObjectId(groupId);
 
   const [expenseAggregation, settlementAggregation] = await Promise.all([
     Expense.aggregate([
@@ -50,13 +48,19 @@ export async function getBalances(group) {
   const { paid = [], owed = [] } = expenseAggregation[0] ?? {};
   const { sent = [], received = [] } = settlementAggregation[0] ?? {};
 
-  const nets = computeNet(
+  return computeNet(
     memberIds,
     mapTotals(paid),
     mapTotals(owed),
     mapTotals(sent),
     mapTotals(received),
   );
+}
+
+export async function getBalances(group) {
+  await group.populate('members', 'name');
+  const memberIds = group.members.map((member) => String(member._id));
+  const nets = await computeGroupNets(group._id, memberIds);
   const transfers = simplifyDebts(nets);
   const names = new Map(
     group.members.map((member) => [String(member._id), member.name]),

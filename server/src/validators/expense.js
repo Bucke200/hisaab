@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { EXPENSE_CATEGORIES } from '../models/Expense.js';
 import { objectIdSchema } from './group.js';
 
 const MAX_AMOUNT_PAISE = 1_000_000_000;
@@ -65,6 +66,7 @@ const baseExpenseShape = {
     .min(1, 'Amount must be at least 1 paisa')
     .max(MAX_AMOUNT_PAISE, 'Amount must be at most ₹1 crore'),
   paidBy: objectIdSchema,
+  category: z.enum(EXPENSE_CATEGORIES).nullable().optional(),
   date: dateSchema.optional(),
 };
 

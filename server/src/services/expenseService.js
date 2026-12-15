@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { allocate } from '../domain/allocate.js';
 import { formatPaise } from '../domain/money.js';
 import Expense from '../models/Expense.js';
@@ -20,6 +21,7 @@ function serializeExpense(expense) {
     id: String(expense._id),
     group: String(expense.group),
     description: expense.description,
+    category: expense.category ?? null,
     amountPaise: expense.amountPaise,
     paidBy: userSummary(expense.paidBy),
     splitType: expense.splitType,
@@ -34,6 +36,61 @@ function serializeExpense(expense) {
     createdAt: expense.createdAt,
     updatedAt: expense.updatedAt,
   };
+}
+
+const CSV_COLUMNS = [
+  'id',
+  'date',
+  'description',
+  'category',
+  'amountPaise',
+  'amountRupees',
+  'paidBy',
+  'splitType',
+  'splits',
+  'createdBy',
+  'updatedBy',
+];
+
+function formatRupees(amountPaise) {
+  return `${Math.trunc(amountPaise / 100)}.${String(amountPaise % 100).padStart(2, '0')}`;
+}
+
+function escapeCsvField(value) {
+  const text = value === null || value === undefined ? '' : String(value);
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+function slugifyGroupName(name) {
+  const slug = String(name ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return slug || 'group';
+}
+
+function serializeExpenseCsvRow(expense) {
+  const splits = expense.splits
+    .map((split) => `${split.user.name}:${formatRupees(split.amountPaise)}`)
+    .join('; ');
+  return [
+    expense._id,
+    expense.date.toISOString(),
+    expense.description,
+    expense.category ?? '',
+    expense.amountPaise,
+    formatRupees(expense.amountPaise),
+    expense.paidBy.name,
+    expense.splitType,
+    splits,
+    expense.createdBy.name,
+    expense.updatedBy ? expense.updatedBy.name : '',
+  ]
+    .map(escapeCsvField)
+    .join(',');
 }
 
 function assertMembersAreInGroup(group, paidBy, participants) {
@@ -136,6 +193,7 @@ export async function createExpense(group, userId, body) {
   const expense = await Expense.create({
     group: group._id,
     description: body.description,
+    category: body.category ?? undefined,
     amountPaise: body.amountPaise,
     paidBy: body.paidBy,
     splitType: body.splitType,
@@ -161,6 +219,7 @@ export async function updateExpense(expenseId, userId, body) {
   const splits = buildSplits(body);
 
   expense.description = body.description;
+  expense.category = body.category ?? undefined;
   expense.amountPaise = body.amountPaise;
   expense.paidBy = body.paidBy;
   expense.splitType = body.splitType;
@@ -177,4 +236,55 @@ export async function updateExpense(expenseId, userId, body) {
 export async function deleteExpense(expenseId, userId) {
   const { expense } = await loadExpenseForMember(expenseId, userId);
   await expense.deleteOne();
+}
+
+export async function getCategoryTotals(groupId) {
+  const rows = await Expense.aggregate([
+    { $match: { group: new mongoose.Types.ObjectId(String(groupId)) } },
+    {
+      $group: {
+        _id: { $ifNull: ['$category', null] },
+        totalPaise: { $sum: '$amountPaise' },
+        count: { $sum: 1 },
+      },
+    },
+  ]);
+
+  const categories = rows
+    .filter((row) => row.count > 0)
+    .map((row) => ({
+      category: row._id ?? null,
+      totalPaise: row.totalPaise,
+      count: row.count,
+    }))
+    .sort((a, b) => {
+      if (b.totalPaise !== a.totalPaise) return b.totalPaise - a.totalPaise;
+      if (a.category === null && b.category === null) return 0;
+      if (a.category === null) return 1;
+      if (b.category === null) return -1;
+      if (a.category < b.category) return -1;
+      if (a.category > b.category) return 1;
+      return 0;
+    });
+
+  const totalPaise = categories.reduce(
+    (sum, entry) => sum + entry.totalPaise,
+    0,
+  );
+  const count = categories.reduce((sum, entry) => sum + entry.count, 0);
+  return { totalPaise, count, categories };
+}
+
+export async function exportExpensesCsv(group) {
+  const expenses = await Expense.find({ group: group._id })
+    .sort({ date: -1, _id: -1 })
+    .populate(EXPENSE_POPULATE);
+  const lines = [
+    CSV_COLUMNS.join(','),
+    ...expenses.map(serializeExpenseCsvRow),
+  ];
+  return {
+    csv: lines.join('\r\n'),
+    filename: `${slugifyGroupName(group.name)}-expenses.csv`,
+  };
 }

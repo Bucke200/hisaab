@@ -3,6 +3,15 @@ import mongoose from 'mongoose';
 const MAX_AMOUNT_PAISE = 1_000_000_000;
 const MAX_PARTICIPANTS = 50;
 
+export const EXPENSE_CATEGORIES = [
+  'food',
+  'transport',
+  'stay',
+  'activities',
+  'shopping',
+  'other',
+];
+
 const splitSchema = new mongoose.Schema(
   {
     user: {
@@ -92,6 +101,10 @@ const expenseSchema = new mongoose.Schema(
           message: 'Split amounts must add up to the expense amount',
         },
       ],
+    },
+    category: {
+      type: String,
+      enum: EXPENSE_CATEGORIES,
     },
     date: {
       type: Date,

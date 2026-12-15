@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { getBalances } from '../controllers/balanceController.js';
 import {
   createExpense,
+  exportExpensesCsv,
+  getCategoryTotals,
   listExpenses,
 } from '../controllers/expenseController.js';
 import {
@@ -9,6 +11,7 @@ import {
   createGroup,
   getGroup,
   listGroups,
+  removeMember,
 } from '../controllers/groupController.js';
 import {
   createSettlement,
@@ -25,6 +28,7 @@ import {
   addMemberSchema,
   createGroupSchema,
   groupParamsSchema,
+  removeMemberSchema,
 } from '../validators/group.js';
 import {
   createSettlementSchema,
@@ -50,6 +54,12 @@ router.post(
   loadGroupForMember,
   addMember,
 );
+router.delete(
+  '/:groupId/members/:userId',
+  validate(removeMemberSchema),
+  loadGroupForMember,
+  removeMember,
+);
 
 router.get(
   '/:groupId/expenses',
@@ -62,6 +72,18 @@ router.post(
   validate(createExpenseSchema),
   loadGroupForMember,
   createExpense,
+);
+router.get(
+  '/:groupId/expenses/totals',
+  validate(groupParamsSchema),
+  loadGroupForMember,
+  getCategoryTotals,
+);
+router.get(
+  '/:groupId/expenses/export',
+  validate(groupParamsSchema),
+  loadGroupForMember,
+  exportExpensesCsv,
 );
 
 router.get(

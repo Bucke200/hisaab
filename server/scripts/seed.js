@@ -75,6 +75,7 @@ async function seed() {
       {
         group: group._id,
         description: 'Dinner',
+        category: 'food',
         amountPaise: 120000,
         paidBy: aarav._id,
         splitType: 'equal',
@@ -90,6 +91,7 @@ async function seed() {
       {
         group: group._id,
         description: 'Cab',
+        category: 'transport',
         amountPaise: 90000,
         paidBy: bhavya._id,
         splitType: 'equal',
@@ -105,6 +107,7 @@ async function seed() {
       {
         group: group._id,
         description: 'Snacks',
+        category: 'food',
         amountPaise: 40000,
         paidBy: chetan._id,
         splitType: 'exact',

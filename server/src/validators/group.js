@@ -29,3 +29,10 @@ export const addMemberSchema = z.object({
     email: z.string().trim().toLowerCase().email('Invalid email address'),
   }),
 });
+
+export const removeMemberSchema = z.object({
+  params: z.object({
+    groupId: objectIdSchema,
+    userId: objectIdSchema,
+  }),
+});
