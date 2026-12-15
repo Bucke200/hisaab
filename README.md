@@ -318,13 +318,13 @@ The app runs on three free tiers: MongoDB Atlas (database), Render (API) and Ver
 
 ### Render (API)
 
-1. New Web Service from the GitHub repo; root directory `server`; region Singapore; build command `npm ci`; start command `node src/server.js`; health check path `/api/health`; auto-deploy on push to `main`.
-2. Set `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN` (`7d`) and `NODE_ENV=production` (Render sets `PORT`). Include `RATE_LIMIT_IP_SOURCE` if needed: requests pass through Vercel's rewrite and Render's proxy, so with `trust proxy` set to 1 `req.ip` may be Vercel's egress address. After deploy, log `req.ip` and the forwarding headers once and set `RATE_LIMIT_IP_SOURCE` either to `ip` (default) or to the name of a header a proxy sets that the client cannot override (never the leftmost `X-Forwarded-For`, which clients can fake). The per-email login limit (10 failed logins per 15 minutes) keeps password guessing covered whichever way that goes.
+1. New Web Service from the GitHub repo; leave **Root Directory** at the repository root (do not set `server`) because the npm workspace lockfile and both workspaces live at the repo root; region Singapore; **Build Command** `npm ci`; **Start Command** `node server/src/server.js`; health check path `/api/health`; auto-deploy on push to `main`. With npm workspaces the build and start commands run from the repo root, which is why the root directory is not `server`.
+2. Set `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN` (`7d`) and `NODE_ENV=production` (Render sets `PORT`); optionally set `NODE_VERSION=20` since the root `engines` field is `>=20`. Include `RATE_LIMIT_IP_SOURCE` if needed: requests pass through Vercel's rewrite and Render's proxy, so with `trust proxy` set to 1 `req.ip` may be Vercel's egress address. After deploy, log `req.ip` and the forwarding headers once and set `RATE_LIMIT_IP_SOURCE` either to `ip` (default) or to the name of a header a proxy sets that the client cannot override (never the leftmost `X-Forwarded-For`, which clients can fake). The per-email login limit (10 failed logins per 15 minutes) keeps password guessing covered whichever way that goes.
 3. Free services sleep after a period without traffic, so the first request after a pause is slow; the login and register pages show "Waking up the server…" if a request takes over 3 seconds.
 
 ### Vercel (frontend)
 
-1. Import the repo; root directory `client`; framework preset Vite (build `npm run build`, output `dist`).
+1. Import the repo; root directory `client`; framework preset Vite (build `npm run build`, output `dist`). The lockfile lives at the repo root (npm workspaces), so do not add a separate lockfile under `client/`.
 2. `client/vercel.json` rewrites `/api/*` to the Render URL and then falls back to `/index.html` for SPA deep links. Put the deployed Render URL in the first rewrite's destination: _to be filled after deployment_.
 
 <!-- fill: replace the placeholder destination in client/vercel.json with the Render service URL, e.g. https://<service>.onrender.com/api/:path* -->
