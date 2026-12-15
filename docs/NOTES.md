@@ -43,3 +43,22 @@ Three lines per merged branch (see `docs/DESIGN.md`, Multi-agent build plan → 
 - `PATCH` keeps the existing date if omitted.
 - `seed.js` validates env before the production guard.
 - Extra `['expense', expenseId]` query key for edit mode.
+
+## feat/backend-stretch — 2026-12-16
+
+- **What it does:** Stretch F11–F13 API: `Expense.category` enum with create/PATCH/clear and serialized `category: null` when unset, `GET /groups/:groupId/expenses/totals` category totals, `DELETE /groups/:groupId/members/:userId` zero-net member removal, `GET /groups/:groupId/expenses/export` RFC 4180 CSV, seeded categories, and integration tests.
+- **Design choice:** The zero-net check uses a shared unpopulated `computeGroupNets` (the same `$facet` aggregations and `computeNet` as balances) so the group document is never populated before `group.save()` and is saved only after a clean pull.
+- **Checked by hand:** Re-derived the Goa trip category totals (food ₹1,600.00 from 2 expenses, transport ₹900.00 from 1; total ₹2,500.00, 3 expenses) and the CSV escaping of a description containing commas and quotes.
+
+## feat/frontend-stretch — 2026-12-16
+
+- **What it does:** Stretch F11–F13 UI: `ExpenseForm` category select, `ExpenseRow` category badge, "Spending by category" `CategoryTotals` card (including `Uncategorised`), `MemberList` removal flow (creator/non-zero disabled, zero-net confirm, self-removal to `/`), "Export CSV" button on the Expenses tab, API modules/hooks/invalidations, and component/page/hook tests.
+- **Design choice:** `exportExpensesCsv` uses a plain GET string (no `responseType: 'blob'`) so JSON error normalization and the 401 redirect in `api/client.js` keep working, while the Blob download happens client-side with the filename from `Content-Disposition`.
+- **Checked by hand:** `MemberList` Remove is disabled for the creator and non-zero balances and enabled at exactly 0, and Export CSV triggers a download with the filename from `Content-Disposition`.
+
+### Reviewer observations (non-blocking)
+
+- Self-removal invalidations can refetch before `navigate('/')` runs, racing the redirect (the navigation wins in practice).
+- `URL.revokeObjectURL` is called synchronously right after the anchor click; deferring it would be safer in slower browsers.
+- New error codes `MEMBER_NOT_FOUND` (404), `CANNOT_REMOVE_CREATOR` (422) and `MEMBER_HAS_BALANCE` (422, `details: { netPaise }`) were not named in DESIGN; now documented.
+- Historical-expense editing caveat after a member is removed: past expenses/settlements keep the removed user's id, so editing an old expense that still lists them returns 422 `INVALID_PARTICIPANT` until reassigned to current members.

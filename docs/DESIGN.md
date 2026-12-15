@@ -45,9 +45,9 @@ The must-have list below is the scope for submission; anything marked stretch is
 | F8 | Show suggested settle-up payments (at most n − 1) | Must |
 | F9 | Record a settlement payment, list recorded payments, delete a mistaken one; balances update | Must |
 | F10 | Seed script that creates demo users and a demo group | Must |
-| F11 | Expense categories and a per-category total | Stretch |
-| F12 | Remove a member whose net balance is zero | Stretch |
-| F13 | Export a group's expenses as CSV | Stretch |
+| F11 | Expense categories and a per-category total | Stretch — built |
+| F12 | Remove a member whose net balance is zero | Stretch — built |
+| F13 | Export a group's expenses as CSV | Stretch — built |
 
 ### Non-functional requirements
 
@@ -560,7 +560,7 @@ GET requests change nothing, so they need no header. Login and register are POST
 
 ## API specification
 
-The API is JSON over HTTPS under `/api`, with 18 endpoints; successful responses return the resource itself and every failure returns `{ "error": { "code", "message", "details"? } }`.
+The API is JSON over HTTPS under `/api`, with 21 endpoints (the CSV export returns `text/csv`); successful responses return the resource itself and every failure returns `{ "error": { "code", "message", "details"? } }`.
 
 ### Conventions
 
@@ -680,6 +680,16 @@ These are the Goa trip numbers from A4 and A5, and they double as the expected o
   }
 }
 ```
+
+## Stretch features (F11–F13) — implemented
+
+Built after the must-haves were deployed; the core contract above is unchanged and the API now has 21 endpoints.
+
+- **F11 — Expense categories and totals.** `Expense.category` is an optional string enum `EXPENSE_CATEGORIES = ['food', 'transport', 'stay', 'activities', 'shopping', 'other']` (unset in Mongo when null/omitted). `baseExpenseShape.category = z.enum(EXPENSE_CATEGORIES).nullable().optional()`; create and full-replacement `PATCH` set `category = body.category ?? undefined`, so omitting or clearing it clears the category; serialized expenses always include `category` (enum value or `null`). `GET /api/groups/:groupId/expenses/totals` (Member) aggregates by category with an ObjectId `$match` and returns `200 { totalPaise, count, categories: [{ category, totalPaise, count }] }` — non-empty buckets only, sorted by `totalPaise` desc, `category === null` ("Uncategorised") last, then `category` asc; an empty group returns `{ totalPaise: 0, count: 0, categories: [] }`. Errors: 400/401/404 `GROUP_NOT_FOUND`. Seed data sets Dinner and Snacks to `food` and Cab to `transport` (Goa balances unchanged).
+- **F12 — Remove a member whose net balance is zero.** `DELETE /api/groups/:groupId/members/:userId` (Member; requires `X-Requested-With: hisaab` else 403 `CSRF_HEADER_MISSING`; 400 for bad ids; 404 `GROUP_NOT_FOUND` for non-members). Any member may call it, including self-removal when allowed. Service checks in order: target not in `group.members` → 404 `MEMBER_NOT_FOUND`; target is `group.createdBy` → 422 `CANNOT_REMOVE_CREATOR`; the member's net (from a shared unpopulated `computeGroupNets` using the same `$facet` aggregations and `computeNet` as balances) is not 0 → 422 `MEMBER_HAS_BALANCE` with `details: { netPaise }`. On success it pulls the member, saves the group and returns `200` with the populated group. **Historical references:** past expenses and settlements keep the removed user's id (they still populate as `{ id, name }` and group nets still sum to 0 because the removed net was 0). Editing an old expense that still lists them as payer or participant returns 422 `INVALID_PARTICIPANT` until it is reassigned to current members.
+- **F13 — CSV export.** `GET /api/groups/:groupId/expenses/export` (Member; 400/401/404 `GROUP_NOT_FOUND`) returns every expense in the group, unpaginated, sorted `date` desc then `_id` desc (an empty group returns the header row only), as `200` with `Content-Type: text/csv; charset=utf-8` and `Content-Disposition: attachment; filename="<slug>-expenses.csv"` (`<slug>` = lowercased ASCII `[a-z0-9]+` runs joined by `-`, fallback `group`). Exactly 11 columns: `id,date,description,category,amountPaise,amountRupees,paidBy,splitType,splits,createdBy,updatedBy` (`date` ISO UTC; `category` and `updatedBy` empty when null; `amountRupees` is integer rupees with two paise digits, never floats; `splits` is `"<Name>:<rupees>"` joined by `"; "`). Fields containing `,`, `"`, CR or LF are quoted with `"` doubled (RFC 4180) and lines end with `\r\n`.
+
+Client side: `api/expenses.js` exports `EXPENSE_CATEGORIES`, `CATEGORY_LABELS`, `getExpenseTotals` and `exportExpensesCsv` (plain GET string so JSON error normalization and the 401 redirect still work, with the Blob download built client-side); `useExpenseTotals` caches under `['expenseTotals', groupId]`, and `useRemoveMember` invalidates `['group', groupId]`, `['balances', groupId]` and `['groups']`.
 
 ## Validation and error handling
 
@@ -1113,7 +1123,7 @@ The README covers Frigga's nine required items first and in their order, so a re
 - Balances are recomputed on every request. That is fast at group scale, but a group with very many expenses would need a cached balance updated in a transaction.
 - Settle-up uses greedy matching: at most n − 1 payments, not always the true minimum (counterexample in A5).
 - INR only; no currency conversion.
-- Members must already have an account; no email invites. Members cannot be removed (stretch F12).
+- Members must already have an account; no email invites. A member can be removed only when their net balance is exactly zero, and the creator cannot be removed; removing a member keeps their historical expenses and settlements, so editing an old expense that still lists them returns 422 `INVALID_PARTICIPANT` until it is reassigned to current members.
 - Any member can edit or delete any expense in the group. Only the last editor is kept; there is no full edit history and no undo for deletes.
 - Sessions last 7 days with no refresh tokens, and a token cannot be revoked early: logout clears the cookie only in that browser.
 - No real-time updates between users; data refreshes on navigation, focus or reload.
@@ -1123,10 +1133,10 @@ The README covers Frigga's nine required items first and in their order, so a re
 ### Future work
 
 - Optimal settle-up for small groups: an exact search over subsets that sum to zero is practical up to about 15 members, with greedy as the fallback.
-- Email invites with a signed invite link; remove or leave a group once settled.
+- Email invites with a signed invite link; a self-service "leave group" flow for settled members.
 - Refresh tokens and server-side session revocation.
 - Shared `@hisaab/core` package for the money functions used by both client and server.
-- Expense categories, monthly charts, CSV export, receipt photos.
+- Monthly charts and receipt photos (expense categories and CSV export are now implemented as stretch F11 and F13).
 - Live updates with WebSockets or server-sent events when another member adds an expense.
 - UPI deep links for "Pay ₹800 to Aarav" on each suggested transfer.
 
