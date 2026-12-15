@@ -24,3 +24,22 @@ Three lines per merged branch (see `docs/DESIGN.md`, Multi-agent build plan → 
 
 - `/api/health` 503 body shape differs slightly from the 200 shape; revisit if clients start parsing it.
 - `getCurrentUser` could harden against Mongoose `CastError` for malformed ids once group routes land.
+
+## feat/backend-features — 2026-12-15
+
+- **What it does:** `Group`/`Expense`/`Settlement` models, validators, `loadGroupForMember`, services/controllers filling the route stubs for all 13 group/expense/balance/settlement endpoints, seed script, and integration tests.
+- **Design choice:** Balances and `myNetPaise` are always derived from Mongo aggregations (`$facet`, `ObjectId` cast in `$match`) feeding the pure `computeNet`/`simplifyDebts`, with `GET /groups` using two aggregations across all my groups.
+- **Checked by hand:** The Goa trip balances integration test matches DESIGN's JSON (+80,000 / +30,000 / −20,000 / −90,000 and the three transfers) and the exact-split 422 message/details.
+
+## feat/frontend-features — 2026-12-15
+
+- **What it does:** API modules + TanStack Query hooks and all feature screens (Groups, GroupDetail tabs, ExpenseFormPage, SplitEditor, BalanceList/SettleUpList/SettlementList, RecordPaymentDialog, MemberList) replacing the placeholders.
+- **Design choice:** Form state keeps raw strings until submit and the live split preview uses `lib/money` `allocate`, with percentage preview shares shown only when percentages total 100% so the preview can never diverge from server validation.
+- **Checked by hand:** SplitEditor exact/percentage tests ("0.01% left", submit enabled only at ₹0) and MoneyInput "12.345" error.
+
+### Reviewer observations (non-blocking)
+
+- New 404 codes `EXPENSE_NOT_FOUND` / `SETTLEMENT_NOT_FOUND` (DESIGN did not name them; non-members still get `GROUP_NOT_FOUND`).
+- `PATCH` keeps the existing date if omitted.
+- `seed.js` validates env before the production guard.
+- Extra `['expense', expenseId]` query key for edit mode.
