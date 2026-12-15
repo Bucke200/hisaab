@@ -1,0 +1,352 @@
+import mongoose from 'mongoose';
+import { authIpLimiter } from '../../src/middleware/rateLimits.js';
+import { createAgent } from '../helpers/agent.js';
+import {
+  createAuthedAgent,
+  createGroup,
+  createUser,
+  createUsers,
+} from '../helpers/factories.js';
+import { clearTestDb, startTestDb, stopTestDb } from '../helpers/db.js';
+
+const id = (user) => String(user._id);
+
+beforeAll(async () => {
+  await startTestDb();
+}, 300000);
+
+beforeEach(async () => {
+  await authIpLimiter.resetKey('ip:127.0.0.1');
+  await authIpLimiter.resetKey('ip:::ffff:127.0.0.1');
+});
+
+afterEach(async () => {
+  await clearTestDb();
+});
+
+afterAll(async () => {
+  await stopTestDb();
+});
+
+describe('POST /api/groups', () => {
+  it('creates a group with the creator as its only member', async () => {
+    const { user: aarav } = await createUser({
+      name: 'Aarav',
+      email: 'aarav@example.com',
+    });
+    const agent = createAuthedAgent(aarav);
+
+    const res = await agent.post('/api/groups').send({ name: '  Goa trip  ' });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({
+      id: expect.any(String),
+      name: 'Goa trip',
+      members: [{ id: id(aarav), name: 'Aarav', email: 'aarav@example.com' }],
+      createdBy: { id: id(aarav), name: 'Aarav' },
+      createdAt: expect.any(String),
+      updatedAt: expect.any(String),
+    });
+    expect(res.body._id).toBeUndefined();
+    expect(res.body.__v).toBeUndefined();
+    expect(new Date(res.body.createdAt).toISOString()).toBe(res.body.createdAt);
+  });
+
+  it('validates the group name', async () => {
+    const { user } = await createUser();
+    const agent = createAuthedAgent(user);
+
+    const missing = await agent.post('/api/groups').send({});
+    expect(missing.status).toBe(400);
+    expect(missing.body.error.code).toBe('VALIDATION_ERROR');
+    expect(missing.body.error.message).toBe('Some fields are invalid');
+    expect(missing.body.error.details).toEqual([
+      { path: 'body.name', message: expect.any(String) },
+    ]);
+
+    const tooLong = await agent
+      .post('/api/groups')
+      .send({ name: 'a'.repeat(61) });
+    expect(tooLong.status).toBe(400);
+    expect(tooLong.body.error.code).toBe('VALIDATION_ERROR');
+    expect(tooLong.body.error.details).toEqual([
+      { path: 'body.name', message: expect.any(String) },
+    ]);
+  });
+
+  it('requires authentication', async () => {
+    const res = await createAgent().post('/api/groups').send({ name: 'Trip' });
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('AUTH_REQUIRED');
+  });
+});
+
+describe('GET /api/groups', () => {
+  it('returns a plain array of only my groups with myNetPaise', async () => {
+    const { user: aarav } = await createUser({
+      name: 'Aarav',
+      email: 'aarav@example.com',
+    });
+    const { user: bhavya } = await createUser({
+      name: 'Bhavya',
+      email: 'bhavya@example.com',
+    });
+    const { user: chetan } = await createUser({
+      name: 'Chetan',
+      email: 'chetan@example.com',
+    });
+    const aaravAgent = createAuthedAgent(aarav);
+    const bhavyaAgent = createAuthedAgent(bhavya);
+
+    const flat = await createGroup({
+      name: 'Flat',
+      creator: aarav,
+      members: [bhavya],
+    });
+    const trip = await createGroup({
+      name: 'Trip',
+      creator: aarav,
+      members: [bhavya, chetan],
+    });
+    await createGroup({ name: 'Office', creator: bhavya });
+
+    const expenseRes = await aaravAgent
+      .post(`/api/groups/${trip._id}/expenses`)
+      .send({
+        description: 'Lunch',
+        amountPaise: 10000,
+        paidBy: id(aarav),
+        splitType: 'equal',
+        participants: [{ user: id(aarav) }, { user: id(bhavya) }],
+      });
+    expect(expenseRes.status).toBe(201);
+
+    const settlementRes = await bhavyaAgent
+      .post(`/api/groups/${trip._id}/settlements`)
+      .send({
+        from: id(bhavya),
+        to: id(aarav),
+        amountPaise: 2000,
+      });
+    expect(settlementRes.status).toBe(201);
+
+    const res = await aaravAgent.get('/api/groups');
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body)).toBe(true);
+    expect(res.body).toHaveLength(2);
+
+    const byName = Object.fromEntries(
+      res.body.map((group) => [group.name, group]),
+    );
+    expect(byName.Office).toBeUndefined();
+    expect(Object.keys(byName.Flat).sort()).toEqual([
+      'id',
+      'memberCount',
+      'myNetPaise',
+      'name',
+      'updatedAt',
+    ]);
+    expect(byName.Flat).toEqual(
+      expect.objectContaining({
+        id: String(flat._id),
+        name: 'Flat',
+        memberCount: 2,
+        myNetPaise: 0,
+        updatedAt: expect.any(String),
+      }),
+    );
+    expect(byName.Trip).toEqual(
+      expect.objectContaining({
+        id: String(trip._id),
+        name: 'Trip',
+        memberCount: 3,
+        myNetPaise: 3000,
+        updatedAt: expect.any(String),
+      }),
+    );
+
+    const bhavyaRes = await bhavyaAgent.get('/api/groups');
+    expect(bhavyaRes.status).toBe(200);
+    const byNameForBhavya = Object.fromEntries(
+      bhavyaRes.body.map((group) => [group.name, group]),
+    );
+    expect(Object.keys(byNameForBhavya).sort()).toEqual([
+      'Flat',
+      'Office',
+      'Trip',
+    ]);
+    expect(byNameForBhavya.Flat.myNetPaise).toBe(0);
+    expect(byNameForBhavya.Trip.myNetPaise).toBe(-3000);
+    expect(byNameForBhavya.Office.myNetPaise).toBe(0);
+  });
+
+  it('requires authentication', async () => {
+    const res = await createAgent().get('/api/groups');
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('AUTH_REQUIRED');
+  });
+});
+
+describe('GET /api/groups/:groupId', () => {
+  it('returns the group with populated members to any member', async () => {
+    const { user: aarav } = await createUser({
+      name: 'Aarav',
+      email: 'aarav@example.com',
+    });
+    const { user: bhavya } = await createUser({
+      name: 'Bhavya',
+      email: 'bhavya@example.com',
+    });
+    const group = await createGroup({
+      name: 'Goa trip',
+      creator: aarav,
+      members: [bhavya],
+    });
+
+    const res = await createAuthedAgent(bhavya).get(`/api/groups/${group._id}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      id: String(group._id),
+      name: 'Goa trip',
+      members: [
+        { id: id(aarav), name: 'Aarav', email: 'aarav@example.com' },
+        { id: id(bhavya), name: 'Bhavya', email: 'bhavya@example.com' },
+      ],
+      createdBy: { id: id(aarav), name: 'Aarav' },
+      createdAt: expect.any(String),
+      updatedAt: expect.any(String),
+    });
+  });
+
+  it('returns 404 GROUP_NOT_FOUND to non-members and unknown groups', async () => {
+    const { user: aarav } = await createUser();
+    const { user: outsider } = await createUser();
+    const group = await createGroup({ creator: aarav });
+
+    const nonMember = await createAuthedAgent(outsider).get(
+      `/api/groups/${group._id}`,
+    );
+    expect(nonMember.status).toBe(404);
+    expect(nonMember.body.error.code).toBe('GROUP_NOT_FOUND');
+
+    const unknownId = new mongoose.Types.ObjectId().toString();
+    const unknown = await createAuthedAgent(aarav).get(
+      `/api/groups/${unknownId}`,
+    );
+    expect(unknown.status).toBe(404);
+    expect(unknown.body.error.code).toBe('GROUP_NOT_FOUND');
+  });
+
+  it('returns 400 VALIDATION_ERROR for an invalid group id and 401 without auth', async () => {
+    const { user } = await createUser();
+    const invalid = await createAuthedAgent(user).get('/api/groups/not-an-id');
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error.code).toBe('VALIDATION_ERROR');
+    expect(invalid.body.error.details).toEqual([
+      expect.objectContaining({ path: 'params.groupId' }),
+    ]);
+
+    const unauthenticated = await createAgent().get(
+      `/api/groups/${new mongoose.Types.ObjectId()}`,
+    );
+    expect(unauthenticated.status).toBe(401);
+    expect(unauthenticated.body.error.code).toBe('AUTH_REQUIRED');
+  });
+});
+
+describe('POST /api/groups/:groupId/members', () => {
+  it('adds a registered user by email and returns the populated group', async () => {
+    const { user: aarav } = await createUser({
+      name: 'Aarav',
+      email: 'aarav@example.com',
+    });
+    const { user: bhavya } = await createUser({
+      name: 'Bhavya',
+      email: 'bhavya@example.com',
+    });
+    const group = await createGroup({ creator: aarav });
+
+    const res = await createAuthedAgent(aarav)
+      .post(`/api/groups/${group._id}/members`)
+      .send({ email: '  BHAVYA@EXAMPLE.COM ' });
+
+    expect(res.status).toBe(201);
+    expect(res.body.members).toEqual([
+      { id: id(aarav), name: 'Aarav', email: 'aarav@example.com' },
+      { id: id(bhavya), name: 'Bhavya', email: 'bhavya@example.com' },
+    ]);
+
+    const fetched = await createAuthedAgent(bhavya).get(
+      `/api/groups/${group._id}`,
+    );
+    expect(fetched.status).toBe(200);
+  });
+
+  it('returns 404 USER_NOT_FOUND, 409 ALREADY_MEMBER and 400 for invalid email', async () => {
+    const { user: aarav } = await createUser({
+      name: 'Aarav',
+      email: 'aarav@example.com',
+    });
+    const group = await createGroup({ creator: aarav });
+    const agent = createAuthedAgent(aarav);
+
+    const unknown = await agent
+      .post(`/api/groups/${group._id}/members`)
+      .send({ email: 'nobody@example.com' });
+    expect(unknown.status).toBe(404);
+    expect(unknown.body.error.code).toBe('USER_NOT_FOUND');
+
+    const existing = await agent
+      .post(`/api/groups/${group._id}/members`)
+      .send({ email: aarav.email });
+    expect(existing.status).toBe(409);
+    expect(existing.body.error.code).toBe('ALREADY_MEMBER');
+
+    const invalid = await agent
+      .post(`/api/groups/${group._id}/members`)
+      .send({ email: 'not-an-email' });
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error.code).toBe('VALIDATION_ERROR');
+    expect(invalid.body.error.details).toEqual([
+      expect.objectContaining({ path: 'body.email' }),
+    ]);
+  });
+
+  it('returns 404 GROUP_NOT_FOUND when a non-member tries to add someone', async () => {
+    const { user: aarav } = await createUser();
+    const { user: outsider } = await createUser();
+    const { user: target } = await createUser();
+    const group = await createGroup({ creator: aarav });
+
+    const res = await createAuthedAgent(outsider)
+      .post(`/api/groups/${group._id}/members`)
+      .send({ email: target.email });
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('GROUP_NOT_FOUND');
+  });
+
+  it('returns 422 GROUP_FULL when adding a 51st member', async () => {
+    const { user: creator } = await createUser({
+      name: 'Creator',
+      email: 'creator@example.com',
+    });
+    const others = await createUsers(50);
+    const group = await createGroup({
+      name: 'Big group',
+      creator,
+      members: others.slice(0, 49),
+    });
+    const agent = createAuthedAgent(creator);
+
+    const res = await agent
+      .post(`/api/groups/${group._id}/members`)
+      .send({ email: others[49].email });
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe('GROUP_FULL');
+
+    const fetched = await agent.get(`/api/groups/${group._id}`);
+    expect(fetched.status).toBe(200);
+    expect(fetched.body.members).toHaveLength(50);
+  }, 30000);
+});
