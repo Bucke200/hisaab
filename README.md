@@ -158,7 +158,7 @@ Open <http://localhost:5173>. Register a fresh account, or run `npm run seed` fi
 
 ## Screenshots
 
-Screenshots are taken from the manual end-to-end run on the deployed app and saved in `docs/screenshots/`.
+Screenshots are planned from the manual end-to-end run on the deployed app and will be saved in `docs/screenshots/`. That folder currently holds only a `.gitkeep` placeholder; each section below is a placeholder to be filled after deployment.
 
 ### Login
 
@@ -210,7 +210,7 @@ _To be added after deployment: `docs/screenshots/validation-error.png`._
 
 ## AI development experience
 
-The design doc was the contract: `docs/DESIGN.md` froze the API specification, data model and error codes before any code was written, and `AGENTS.md` held the shared conventions (ES modules, naming, error shape, integer paise, test layout, file ownership). **OpenCode agents wrote most of the first draft of the code under my direction**; I set up the repo, wrote the design doc and agent prompts, reviewed and merged every branch, ran the Code0 activities and fixed follow-up issues.
+The design doc was the contract: `docs/DESIGN.md` froze the API specification, data model and error codes before any code was written, and `AGENTS.md` held the shared conventions (ES modules, naming, error shape, integer paise, test layout, file ownership). **OpenCode agents wrote most of the first draft of the code under my direction.** So far I have set up the repo, written the design doc and agent prompts, reviewed and merged every branch, and fixed follow-up issues. Still pending (and marked as placeholders in this README): deployment to the live URLs, the manual end-to-end run, screenshots and the demo GIF, and the Code0 activities.
 
 **Workflow.** OpenCode orchestration ran in phases, with a lead session using discovery/planner/coder/reviewer subagents:
 
@@ -234,7 +234,7 @@ The design doc was the contract: `docs/DESIGN.md` froze the API specification, d
 
 ## Code0 tasks
 
-Frigga asks for 3–5 documented Code0 activities: what it did, what I checked myself, and the outcome. Code0 ran alongside the OpenCode build. Each activity below has its notes and screenshot saved in `docs/code0/`; the results are filled in manually as each activity is completed.
+Frigga asks for 3–5 documented Code0 activities: what it did, what I checked myself, and the outcome. Code0 is planned to run alongside the OpenCode build. None of the five activities below has been run yet: `docs/code0/` currently holds only a `.gitkeep` placeholder, and each entry (prompt, result, what was verified, outcome, screenshot) is to be filled in manually after running that activity.
 
 ### Activity 1 — Trace the add-expense request
 
@@ -320,7 +320,7 @@ The app runs on three free tiers: MongoDB Atlas (database), Render (API) and Ver
 
 1. New Web Service from the GitHub repo; root directory `server`; region Singapore; build command `npm ci`; start command `node src/server.js`; health check path `/api/health`; auto-deploy on push to `main`.
 2. Set `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN` (`7d`) and `NODE_ENV=production` (Render sets `PORT`). Include `RATE_LIMIT_IP_SOURCE` if needed: requests pass through Vercel's rewrite and Render's proxy, so with `trust proxy` set to 1 `req.ip` may be Vercel's egress address. After deploy, log `req.ip` and the forwarding headers once and set `RATE_LIMIT_IP_SOURCE` either to `ip` (default) or to the name of a header a proxy sets that the client cannot override (never the leftmost `X-Forwarded-For`, which clients can fake). The per-email login limit (10 failed logins per 15 minutes) keeps password guessing covered whichever way that goes.
-3. Free services sleep after a period without traffic, so the first request after a pause is slow; the client shows "Waking up the server…" if a request takes over 3 seconds.
+3. Free services sleep after a period without traffic, so the first request after a pause is slow; the login and register pages show "Waking up the server…" if a request takes over 3 seconds.
 
 ### Vercel (frontend)
 
@@ -350,7 +350,7 @@ Run `npm run seed` once from the repo root with the Atlas `MONGODB_URI` in `serv
 ### Post-deploy smoke test
 
 1. `GET <Render URL>/api/health` returns `{ "status": "ok", "db": "up" }`. Render URL: _to be filled after deployment_.
-2. Log in on the Vercel URL as `aarav@demo.in` / `demo1234`; "Goa trip" shows "you are owed ₹800.00". Vercel URL: _to be filled after deployment_.
+2. Log in on the Vercel URL as `aarav@demo.in` / `demo1234`; "Goa trip" shows "You are owed ₹800.00". Vercel URL: _to be filled after deployment_.
 3. Open Balances; the three transfers from A5 appear (Diya → Aarav ₹800, Chetan → Bhavya ₹200, Diya → Bhavya ₹100).
 4. Hard-refresh on `/groups/<id>`; the page loads, so the SPA fallback rewrite works.
 5. Dev tools show the `hisaab_token` cookie with `HttpOnly`, `Secure` and `SameSite=Lax`, and the first request after Render has slept still succeeds through the rewrite. If the rewrite times out while Render wakes, note it under limitations; TanStack Query retries queries.
@@ -409,9 +409,9 @@ Run on the live app: Vercel URL _to be filled after deployment_; Render URL _to 
 5. Open Balances; record each suggested payment; confirm "Everyone is settled up".
 6. User 2 edits user 1's expense and the list shows "edited by" user 2. A third user outside the group sends a direct `PATCH` and gets 404.
 7. Log out; open a group URL directly; confirm redirect to login and back after login.
-8. Wait for the Render service to sleep, reload, and confirm the "Waking up the server" message, then normal use.
+8. Log out (or use a fresh window), wait for the Render service to sleep, reload the login page, and confirm the "Waking up the server…" message appears before login completes.
 
-Screenshots for the README come from this run.
+Screenshots for the README will come from this run.
 
 ### Bug log
 
@@ -433,11 +433,11 @@ Screenshots for the README come from this run.
 - **Settle-up is greedy, not optimal.** It always gives at most _n − 1_ payments, but not always the true minimum (counterexample in A5: 4 payments where 3 suffice).
 - **INR only.** No multiple currencies or conversion.
 - **Membership is add-only.** Members must already have an account (no email invites) and cannot be removed (stretch F12).
-- **Shared edit rights, light audit.** Any member can edit or delete any expense or settlement in the group. Only the last editor (`updatedBy`) is kept; there is no full edit history and no undo for deletes.
+- **Shared edit rights, light audit.** Any member can edit or delete any expense, or delete any settlement in the group (settlements can be created, listed and deleted, but not edited). Only the last editor (`updatedBy`, expenses only) is kept; there is no full edit history and no undo for deletes.
 - **Sessions are 7-day JWTs with no revocation.** No refresh tokens; logout clears the cookie only in that browser, and a copied cookie stays valid until it expires.
 - **No real-time updates.** Other members' changes appear on navigation, focus or reload.
 - **Duplicated split preview logic.** The client `lib/money.js` has its own copy of `allocate` for live previews, kept in step with the server by shared test cases; a shared package would remove it.
-- **Free-tier hosting.** The Render API sleeps when idle, so the first request is slow (the client shows "Waking up the server…"); Atlas allows connections from `0.0.0.0/0` because free Render services have no fixed outbound IP.
+- **Free-tier hosting.** The Render API sleeps when idle, so the first request is slow (the login and register pages show "Waking up the server…" if a request takes over 3 seconds; `ProtectedRoute` only shows its "Checking your session" spinner); Atlas allows connections from `0.0.0.0/0` because free Render services have no fixed outbound IP.
 - **SHA-256 repository caveat.** This repo uses SHA-256 git object format: `actions/checkout` needs v6+ (v6.0.3 added support), and some third-party developer integrations may not support SHA-256 repositories yet.
 
 ### Future work
@@ -446,7 +446,7 @@ Screenshots for the README come from this run.
 - **Invites and leaving:** email invites with a signed link; remove or leave a group once settled.
 - **Stronger sessions:** refresh tokens and server-side session revocation.
 - **Shared money package:** a `@hisaab/core` package for the money functions used by both client and server.
-- **More expense features:** categories, monthly charts, CSV export, receipt photos (stretch items F11–F13).
+- **More expense features:** categories (stretch F11), monthly charts, CSV export (stretch F13) and receipt photos (a non-goal for this submission).
 - **Live updates:** WebSockets or server-sent events when another member adds an expense.
 - **UPI deep links** for "Pay ₹800 to Aarav" on each suggested transfer.
 
@@ -456,32 +456,32 @@ The API is JSON over HTTPS under `/api`, with 18 endpoints. Every POST, PATCH an
 
 **Auth column:** **No** = public; **Yes** = logged-in cookie (`hisaab_token`); **Member** = logged in and a member of the group (non-members get **404**, never 403).
 
-| Method | Path                               | Auth   | Body / query                           | Success                                                                                  |
-| ------ | ---------------------------------- | ------ | -------------------------------------- | ---------------------------------------------------------------------------------------- |
-| GET    | `/api/health`                      | No     | —                                      | 200 `{ status: "ok", db: "up" }` (503 if the database is down)                           |
-| POST   | `/api/auth/register`               | No     | `name, email, password`                | 201 `{ user }` + session cookie                                                          |
-| POST   | `/api/auth/login`                  | No     | `email, password`                      | 200 `{ user }` + session cookie                                                          |
-| POST   | `/api/auth/logout`                 | Yes    | —                                      | 204, clears the session cookie                                                           |
-| GET    | `/api/auth/me`                     | Yes    | —                                      | 200 `{ user }`                                                                           |
-| GET    | `/api/groups`                      | Yes    | —                                      | 200 `[{ id, name, memberCount, myNetPaise, updatedAt }]`                                 |
-| POST   | `/api/groups`                      | Yes    | `name`                                 | 201 group                                                                                |
-| GET    | `/api/groups/:groupId`             | Member | —                                      | 200 group with populated `members`                                                       |
-| POST   | `/api/groups/:groupId/members`     | Member | `email`                                | 201 group                                                                                |
-| GET    | `/api/groups/:groupId/expenses`    | Member | `?page&limit`                          | 200 list of expenses (`{ items, page, limit, total }`)                                   |
-| POST   | `/api/groups/:groupId/expenses`    | Member | expense input                          | 201 expense                                                                              |
-| GET    | `/api/expenses/:expenseId`         | Member | —                                      | 200 expense                                                                              |
-| PATCH  | `/api/expenses/:expenseId`         | Member | full expense input (recomputes splits) | 200 expense with `updatedBy` set                                                         |
-| DELETE | `/api/expenses/:expenseId`         | Member | —                                      | 204                                                                                      |
-| GET    | `/api/groups/:groupId/balances`    | Member | —                                      | 200 `{ members: [{ user, netPaise }], transfers: [{ from, to, amountPaise }], settled }` |
-| GET    | `/api/groups/:groupId/settlements` | Member | `?page&limit`                          | 200 list of settlements (`{ items, page, limit, total }`)                                |
-| POST   | `/api/groups/:groupId/settlements` | Member | `from, to, amountPaise, note?`         | 201 settlement                                                                           |
-| DELETE | `/api/settlements/:settlementId`   | Member | —                                      | 204                                                                                      |
+| Method | Path                               | Auth   | Body / query                           | Success                                                                                                                  |
+| ------ | ---------------------------------- | ------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| GET    | `/api/health`                      | No     | —                                      | 200 `{ status: "ok", db: "up" }`; 503 `{ status: "error", db: "down" }` if the database is down (not the error envelope) |
+| POST   | `/api/auth/register`               | No     | `name, email, password`                | 201 `{ user }` + session cookie                                                                                          |
+| POST   | `/api/auth/login`                  | No     | `email, password`                      | 200 `{ user }` + session cookie                                                                                          |
+| POST   | `/api/auth/logout`                 | Yes    | —                                      | 204, clears the session cookie                                                                                           |
+| GET    | `/api/auth/me`                     | Yes    | —                                      | 200 `{ user }`                                                                                                           |
+| GET    | `/api/groups`                      | Yes    | —                                      | 200 `[{ id, name, memberCount, myNetPaise, updatedAt }]`                                                                 |
+| POST   | `/api/groups`                      | Yes    | `name`                                 | 201 group                                                                                                                |
+| GET    | `/api/groups/:groupId`             | Member | —                                      | 200 group with populated `members`                                                                                       |
+| POST   | `/api/groups/:groupId/members`     | Member | `email`                                | 201 group                                                                                                                |
+| GET    | `/api/groups/:groupId/expenses`    | Member | `?page&limit`                          | 200 list of expenses (`{ items, page, limit, total }`)                                                                   |
+| POST   | `/api/groups/:groupId/expenses`    | Member | expense input                          | 201 expense                                                                                                              |
+| GET    | `/api/expenses/:expenseId`         | Member | —                                      | 200 expense                                                                                                              |
+| PATCH  | `/api/expenses/:expenseId`         | Member | full expense input (recomputes splits) | 200 expense with `updatedBy` set                                                                                         |
+| DELETE | `/api/expenses/:expenseId`         | Member | —                                      | 204                                                                                                                      |
+| GET    | `/api/groups/:groupId/balances`    | Member | —                                      | 200 `{ members: [{ user, netPaise }], transfers: [{ from, to, amountPaise }], settled }`                                 |
+| GET    | `/api/groups/:groupId/settlements` | Member | `?page&limit`                          | 200 list of settlements (`{ items, page, limit, total }`)                                                                |
+| POST   | `/api/groups/:groupId/settlements` | Member | `from, to, amountPaise, note?`         | 201 settlement                                                                                                           |
+| DELETE | `/api/settlements/:settlementId`   | Member | —                                      | 204                                                                                                                      |
 
 An expense input is `{ description, amountPaise, paidBy, date, splitType, participants: [{ user, value? }] }`; `value` is omitted for `equal`, paise for `exact`, and basis points (summing to 10,000) for `percentage`. `PATCH /api/expenses/:expenseId` takes the full expense input and recomputes the splits. A settlement may be larger than what `from` currently owes (balances flip sign; the client warns before saving), and any member can delete a mistaken settlement to restore balances.
 
 ### Error shape
 
-Every failure returns the same shape, produced by `ApiError` and the central error handler:
+Every failure except the `GET /api/health` 503 health probe returns the same shape, produced by `ApiError` and the central error handler. The health probe is the one exception: when the database is down it returns `503 { "status": "error", "db": "down" }` directly instead of the error envelope.
 
 ```json
 {
