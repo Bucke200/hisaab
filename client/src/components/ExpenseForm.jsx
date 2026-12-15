@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { CATEGORY_LABELS, EXPENSE_CATEGORIES } from '../api/expenses.js';
 import { parseRupees } from '../lib/money.js';
 import MoneyInput from './MoneyInput.jsx';
 import Spinner from './Spinner.jsx';
@@ -43,6 +44,7 @@ function buildInitialState(group, expense, currentUserId) {
     return {
       description: '',
       amountRaw: '',
+      category: '',
       paidBy: memberIds.includes(currentUserId)
         ? currentUserId
         : (memberIds[0] ?? ''),
@@ -81,6 +83,7 @@ function buildInitialState(group, expense, currentUserId) {
       expense.amountPaise !== undefined && expense.amountPaise !== null
         ? paiseToRupeeString(expense.amountPaise)
         : '',
+    category: expense.category ?? '',
     paidBy: memberIds.includes(paidById) ? paidById : (memberIds[0] ?? ''),
     date: dateValue,
     participantIds,
@@ -96,6 +99,7 @@ function mapServerErrors(error) {
   const knownFields = [
     'description',
     'amount',
+    'category',
     'paidBy',
     'date',
     'participants',
@@ -130,6 +134,7 @@ export default function ExpenseForm({
   );
   const [description, setDescription] = useState(initial.description);
   const [amountRaw, setAmountRaw] = useState(initial.amountRaw);
+  const [category, setCategory] = useState(initial.category);
   const [paidBy, setPaidBy] = useState(initial.paidBy);
   const [date, setDate] = useState(initial.date);
   const [participantIds, setParticipantIds] = useState(initial.participantIds);
@@ -249,6 +254,7 @@ export default function ExpenseForm({
     const input = {
       description: trimmedDescription,
       amountPaise: parsedAmount,
+      category: category || null,
       paidBy,
       date: new Date(`${date}T00:00:00.000Z`).toISOString(),
       splitType,
@@ -321,6 +327,41 @@ export default function ExpenseForm({
         }}
         error={fieldErrors.amount}
       />
+
+      <div>
+        <label
+          htmlFor="expense-category"
+          className="block text-sm font-medium text-slate-700"
+        >
+          Category
+        </label>
+        <select
+          id="expense-category"
+          name="category"
+          value={category}
+          onChange={(event) => {
+            setCategory(event.target.value);
+            clearFieldError('category');
+          }}
+          aria-invalid={Boolean(fieldErrors.category)}
+          aria-describedby={
+            fieldErrors.category ? 'expense-category-error' : undefined
+          }
+          className={INPUT_CLASSES}
+        >
+          <option value="">No category</option>
+          {EXPENSE_CATEGORIES.map((value) => (
+            <option key={value} value={value}>
+              {CATEGORY_LABELS[value]}
+            </option>
+          ))}
+        </select>
+        {fieldErrors.category && (
+          <p id="expense-category-error" className="mt-1 text-sm text-red-600">
+            {fieldErrors.category}
+          </p>
+        )}
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>

@@ -9,6 +9,7 @@ import {
   createExpense,
   deleteExpense,
   getExpense,
+  getExpenseTotals,
   listExpenses,
   updateExpense,
 } from '../api/expenses.js';
@@ -26,6 +27,14 @@ export function useExpense(expenseId) {
     queryKey: ['expense', expenseId],
     queryFn: () => getExpense(expenseId),
     enabled: Boolean(expenseId),
+  });
+}
+
+export function useExpenseTotals(groupId) {
+  return useQuery({
+    queryKey: ['expenseTotals', groupId],
+    queryFn: () => getExpenseTotals(groupId),
+    enabled: Boolean(groupId),
   });
 }
 
@@ -84,6 +93,7 @@ export function useExpensePages(groupId) {
 function invalidateExpenseQueries(queryClient, groupId) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: ['expenses', groupId] }),
+    queryClient.invalidateQueries({ queryKey: ['expenseTotals', groupId] }),
     queryClient.invalidateQueries({ queryKey: ['balances', groupId] }),
     queryClient.invalidateQueries({ queryKey: ['groups'] }),
   ]);

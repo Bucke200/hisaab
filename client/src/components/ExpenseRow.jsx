@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { CATEGORY_LABELS } from '../api/expenses.js';
 import { formatPaise } from '../lib/money.js';
 
 const dateFormatter = new Intl.DateTimeFormat('en-IN', {
@@ -26,13 +27,23 @@ export default function ExpenseRow({
     .reduce((sum, split) => sum + (split.amountPaise ?? 0), 0);
   const payerName = expense.paidBy?.name ?? 'Unknown';
   const editedBy = expense.updatedBy?.name;
+  const categoryLabel = expense.category
+    ? (CATEGORY_LABELS[expense.category] ?? expense.category)
+    : null;
 
   return (
     <li className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
       <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-slate-900">
-          {expense.description}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="truncate text-sm font-medium text-slate-900">
+            {expense.description}
+          </p>
+          {categoryLabel && (
+            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+              {categoryLabel}
+            </span>
+          )}
+        </div>
         <p className="mt-0.5 text-xs text-slate-500">
           {formatDate(expense.date)} · Paid by {payerName} · Your share{' '}
           {formatPaise(myShare)}

@@ -55,11 +55,76 @@ describe('ExpenseForm', () => {
     expect(rest).toEqual({
       description: 'Dinner',
       amountPaise: 120000,
+      category: null,
       paidBy: 'u1',
       splitType: 'equal',
       participants: [{ user: 'u1' }, { user: 'u2' }, { user: 'u3' }],
     });
     expect(date).toMatch(/^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/);
+  });
+
+  it('submits the selected category enum value', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderForm();
+
+    await user.type(screen.getByLabelText('Description'), 'Dinner');
+    await user.type(screen.getByLabelText(/Amount/), '1200');
+    const category = screen.getByLabelText('Category');
+    expect(category).toHaveValue('');
+    expect(screen.getByRole('option', { name: 'No category' })).toHaveValue('');
+    await user.selectOptions(category, 'food');
+    await user.click(screen.getByRole('button', { name: 'Add expense' }));
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][0].category).toBe('food');
+  });
+
+  it('hydrates the category in edit mode and submits null when cleared', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderForm({
+      expense: {
+        id: 'e3',
+        group: 'g1',
+        description: 'Cab',
+        amountPaise: 90000,
+        category: 'transport',
+        paidBy: { id: 'u1', name: 'Aarav' },
+        splitType: 'equal',
+        splits: [
+          {
+            user: { id: 'u1', name: 'Aarav' },
+            amountPaise: 30000,
+            input: null,
+          },
+          {
+            user: { id: 'u2', name: 'Bhavya' },
+            amountPaise: 30000,
+            input: null,
+          },
+          {
+            user: { id: 'u3', name: 'Chetan' },
+            amountPaise: 30000,
+            input: null,
+          },
+        ],
+        date: '2026-12-14T18:30:00.000Z',
+        createdBy: { id: 'u1', name: 'Aarav' },
+        updatedBy: null,
+      },
+      submitLabel: 'Save changes',
+    });
+
+    const category = screen.getByLabelText('Category');
+    expect(category).toHaveValue('transport');
+    expect(
+      screen.getByRole('option', { name: 'Transport' }),
+    ).toBeInTheDocument();
+
+    await user.selectOptions(category, '');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][0].category).toBeNull();
   });
 
   it('exact mode disables submit until the amounts add up to the total', async () => {

@@ -7,6 +7,7 @@ import {
   useDeleteExpense,
   useExpensePages,
   useExpenses,
+  useExpenseTotals,
   useUpdateExpense,
 } from './useExpenses.js';
 import {
@@ -14,6 +15,7 @@ import {
   useCreateGroup,
   useGroup,
   useGroups,
+  useRemoveMember,
 } from './useGroups.js';
 import {
   useCreateSettlement,
@@ -27,13 +29,32 @@ const api = vi.hoisted(() => ({
     createGroup: vi.fn(),
     getGroup: vi.fn(),
     addMember: vi.fn(),
+    removeMember: vi.fn(),
   },
   expenses: {
+    EXPENSE_CATEGORIES: [
+      'food',
+      'transport',
+      'stay',
+      'activities',
+      'shopping',
+      'other',
+    ],
+    CATEGORY_LABELS: {
+      food: 'Food & drink',
+      transport: 'Transport',
+      stay: 'Stay',
+      activities: 'Activities',
+      shopping: 'Shopping',
+      other: 'Other',
+    },
     listExpenses: vi.fn(),
     getExpense: vi.fn(),
     createExpense: vi.fn(),
     updateExpense: vi.fn(),
     deleteExpense: vi.fn(),
+    getExpenseTotals: vi.fn(),
+    exportExpensesCsv: vi.fn(),
   },
   balances: {
     getBalances: vi.fn(),
@@ -63,7 +84,9 @@ function setup() {
 describe('query hooks', () => {
   beforeEach(() => {
     for (const group of Object.values(api)) {
-      for (const fn of Object.values(group)) fn.mockReset();
+      for (const fn of Object.values(group)) {
+        if (typeof fn === 'function') fn.mockReset();
+      }
     }
   });
 
@@ -77,6 +100,11 @@ describe('query hooks', () => {
       page: 2,
       limit: 20,
       total: 0,
+    });
+    api.expenses.getExpenseTotals.mockResolvedValue({
+      totalPaise: 120000,
+      count: 1,
+      categories: [{ category: 'food', totalPaise: 120000, count: 1 }],
     });
     api.balances.getBalances.mockResolvedValue({ members: [], transfers: [] });
     api.settlements.listSettlements.mockResolvedValue({
@@ -104,6 +132,15 @@ describe('query hooks', () => {
     );
     expect(api.expenses.listExpenses).toHaveBeenCalledWith('g1', { page: 2 });
     expect(queryClient.getQueryData(['expenses', 'g1', 2])).toBeDefined();
+
+    const totalsHook = renderHook(() => useExpenseTotals('g1'), { wrapper });
+    await waitFor(() => expect(totalsHook.result.current.isSuccess).toBe(true));
+    expect(api.expenses.getExpenseTotals).toHaveBeenCalledWith('g1');
+    expect(queryClient.getQueryData(['expenseTotals', 'g1'])).toEqual({
+      totalPaise: 120000,
+      count: 1,
+      categories: [{ category: 'food', totalPaise: 120000, count: 1 }],
+    });
 
     const balancesHook = renderHook(() => useBalances('g1'), { wrapper });
     await waitFor(() =>
@@ -220,7 +257,24 @@ describe('query hooks', () => {
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['groups'] });
   });
 
-  it('invalidates expenses, balances and groups after expense mutations', async () => {
+  it('invalidates group, balances and groups after removing a member', async () => {
+    const { queryClient, wrapper } = setup();
+    const invalidateSpy = vi
+      .spyOn(queryClient, 'invalidateQueries')
+      .mockResolvedValue(undefined);
+    api.groups.removeMember.mockResolvedValue({ id: 'g1', members: [] });
+
+    const removeHook = renderHook(() => useRemoveMember('g1'), { wrapper });
+    await act(async () => {
+      await removeHook.result.current.mutateAsync('u2');
+    });
+    expect(api.groups.removeMember).toHaveBeenCalledWith('g1', 'u2');
+    for (const queryKey of [['group', 'g1'], ['balances', 'g1'], ['groups']]) {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey });
+    }
+  });
+
+  it('invalidates expenses, totals, balances and groups after expense mutations', async () => {
     const { queryClient, wrapper } = setup();
     const invalidateSpy = vi
       .spyOn(queryClient, 'invalidateQueries')
@@ -244,6 +298,7 @@ describe('query hooks', () => {
     expect(api.expenses.createExpense).toHaveBeenCalledWith('g1', input);
     for (const queryKey of [
       ['expenses', 'g1'],
+      ['expenseTotals', 'g1'],
       ['balances', 'g1'],
       ['groups'],
     ]) {
@@ -261,6 +316,7 @@ describe('query hooks', () => {
     expect(api.expenses.updateExpense).toHaveBeenCalledWith('e1', input);
     for (const queryKey of [
       ['expenses', 'g1'],
+      ['expenseTotals', 'g1'],
       ['balances', 'g1'],
       ['groups'],
     ]) {
@@ -275,6 +331,7 @@ describe('query hooks', () => {
     expect(api.expenses.deleteExpense).toHaveBeenCalledWith('e1');
     for (const queryKey of [
       ['expenses', 'g1'],
+      ['expenseTotals', 'g1'],
       ['balances', 'g1'],
       ['groups'],
     ]) {
