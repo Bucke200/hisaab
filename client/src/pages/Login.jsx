@@ -37,7 +37,7 @@ function fieldErrorsFrom(error) {
 }
 
 export default function Login() {
-  const { status, login, sessionExpired } = useAuth();
+  const { status, login, sessionExpired, clearSessionExpired } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -56,6 +56,8 @@ export default function Login() {
   const slowTimer = useRef(null);
 
   useEffect(() => () => clearTimeout(slowTimer.current), []);
+
+  useEffect(() => () => clearSessionExpired(), [clearSessionExpired]);
 
   useEffect(() => {
     if (status !== 'loading') {

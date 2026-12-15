@@ -7,6 +7,7 @@ import {
   useMemo,
   useState,
 } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   getMe,
   login as loginRequest,
@@ -18,6 +19,7 @@ import { setUnauthorizedHandler } from '../api/client.js';
 const AuthContext = createContext(undefined);
 
 export function AuthProvider({ children }) {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState(null);
   const [status, setStatus] = useState('loading');
   const [sessionExpired, setSessionExpired] = useState(false);
@@ -41,10 +43,11 @@ export function AuthProvider({ children }) {
   }, []);
 
   const handleUnauthorized = useCallback(() => {
+    queryClient.clear();
     setUser(null);
     setStatus('anonymous');
     setSessionExpired(true);
-  }, []);
+  }, [queryClient]);
 
   useEffect(
     () => setUnauthorizedHandler(handleUnauthorized),
@@ -79,9 +82,27 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const clearSessionExpired = useCallback(() => setSessionExpired(false), []);
+
   const value = useMemo(
-    () => ({ user, status, login, register, logout, sessionExpired }),
-    [user, status, login, register, logout, sessionExpired],
+    () => ({
+      user,
+      status,
+      login,
+      register,
+      logout,
+      sessionExpired,
+      clearSessionExpired,
+    }),
+    [
+      user,
+      status,
+      login,
+      register,
+      logout,
+      sessionExpired,
+      clearSessionExpired,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

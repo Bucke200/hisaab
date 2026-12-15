@@ -33,9 +33,7 @@ export default function AppLayout() {
           </Link>
           <div className="flex items-center gap-3">
             {user?.name && (
-              <span className="hidden text-sm text-slate-600 sm:inline">
-                {user.name}
-              </span>
+              <span className="text-sm text-slate-600">{user.name}</span>
             )}
             <button
               type="button"

@@ -30,7 +30,7 @@ export default function ExpenseList({ groupId, currentUserId, onToast }) {
     isLoadingMore,
     isError,
     error,
-    hasMore,
+    canLoadMore,
     loadMore,
     refetch,
   } = useExpensePages(groupId);
@@ -91,7 +91,7 @@ export default function ExpenseList({ groupId, currentUserId, onToast }) {
         <p className="text-xs text-slate-500">
           Showing {items.length} of {total}
         </p>
-        {hasMore && (
+        {canLoadMore && (
           <button
             type="button"
             onClick={loadMore}

@@ -249,6 +249,19 @@ describe('GET /api/auth/me', () => {
     expect(res.status).toBe(401);
     expect(res.body.error.code).toBe('INVALID_TOKEN');
   });
+
+  it('returns 401 INVALID_TOKEN for a signed token whose sub is not an ObjectId', async () => {
+    const token = jwt.sign({ sub: 'not-an-object-id' }, env.JWT_SECRET, {
+      algorithm: 'HS256',
+    });
+
+    const res = await request(app)
+      .get('/api/auth/me')
+      .set('Cookie', `hisaab_token=${token}`);
+
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('INVALID_TOKEN');
+  });
 });
 
 describe('POST /api/auth/logout', () => {

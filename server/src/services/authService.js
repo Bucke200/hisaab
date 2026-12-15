@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import env from '../config/env.js';
 import User from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
+import { isObjectIdString } from '../utils/objectId.js';
 
 const BCRYPT_ROUNDS = 10;
 // Fixed bcrypt hash compared against when no account matches the email, so
@@ -42,6 +43,9 @@ export async function loginUser({ email, password }) {
 }
 
 export async function getCurrentUser(userId) {
+  if (!isObjectIdString(userId)) {
+    throw new ApiError(401, 'INVALID_TOKEN', 'Invalid token');
+  }
   const user = await User.findById(userId);
   if (!user) {
     throw new ApiError(401, 'INVALID_TOKEN', 'Invalid token');

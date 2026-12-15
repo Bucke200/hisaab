@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import env from '../config/env.js';
 import { ApiError } from '../utils/ApiError.js';
+import { isObjectIdString } from '../utils/objectId.js';
 
 export const AUTH_COOKIE_NAME = 'hisaab_token';
 
@@ -19,8 +20,7 @@ export function requireAuth(req, res, next) {
     if (
       !payload ||
       typeof payload !== 'object' ||
-      typeof payload.sub !== 'string' ||
-      !payload.sub
+      !isObjectIdString(payload.sub)
     ) {
       return next(new ApiError(401, 'INVALID_TOKEN', 'Invalid token'));
     }

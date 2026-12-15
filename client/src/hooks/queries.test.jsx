@@ -158,6 +158,36 @@ describe('query hooks', () => {
     expect(queryClient.getQueryData(['expenses', 'g1', 2])).toBeDefined();
   });
 
+  it('does not load more while a page is in error', async () => {
+    api.expenses.listExpenses.mockImplementation((_groupId, { page }) => {
+      if (page === 1) {
+        return Promise.resolve({
+          items: [{ id: 'e1' }, { id: 'e2' }],
+          page: 1,
+          limit: 20,
+          total: 5,
+        });
+      }
+      return Promise.reject(new Error('Page failed'));
+    });
+    const { queryClient, wrapper } = setup();
+    const { result } = renderHook(() => useExpensePages('g1'), { wrapper });
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.hasMore).toBe(true);
+
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(api.expenses.listExpenses).toHaveBeenCalledWith('g1', { page: 2 });
+    expect(result.current.canLoadMore).toBe(false);
+
+    act(() => result.current.loadMore());
+    expect(api.expenses.listExpenses).not.toHaveBeenCalledWith('g1', {
+      page: 3,
+    });
+    expect(queryClient.getQueryData(['expenses', 'g1', 3])).toBeUndefined();
+  });
+
   it('invalidates the DESIGN queries after group and member mutations', async () => {
     const { queryClient, wrapper } = setup();
     const invalidateSpy = vi

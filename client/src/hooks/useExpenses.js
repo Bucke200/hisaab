@@ -60,6 +60,7 @@ export function useExpensePages(groupId) {
   const isLoading = first?.isPending ?? false;
   const isLoadingMore = pages > 1 && Boolean(last?.isPending);
   const hasMore = total > 0 && items.length < total;
+  const canLoadMore = hasMore && !failed;
 
   return {
     items,
@@ -70,8 +71,9 @@ export function useExpensePages(groupId) {
     isError: Boolean(failed),
     error: failed?.error ?? null,
     hasMore,
+    canLoadMore,
     loadMore: () => {
-      if (hasMore && !isLoadingMore) {
+      if (canLoadMore && !isLoadingMore) {
         setState({ groupId, pages: pages + 1 });
       }
     },

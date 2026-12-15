@@ -1,11 +1,3 @@
-import bcrypt from 'bcryptjs';
-import env from '../src/config/env.js';
-import { connectDb, disconnectDb } from '../src/db/connect.js';
-import Expense from '../src/models/Expense.js';
-import Group from '../src/models/Group.js';
-import Settlement from '../src/models/Settlement.js';
-import User from '../src/models/User.js';
-
 const DEMO_PASSWORD = 'demo1234';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -16,12 +8,41 @@ const DEMO_USERS = [
   { name: 'Diya', email: 'diya@demo.in' },
 ];
 
-async function seed() {
-  if (env.NODE_ENV === 'production' && !process.argv.includes('--force')) {
+function assertSeedAllowed() {
+  if (
+    process.env.NODE_ENV === 'production' &&
+    !process.argv.includes('--force')
+  ) {
     throw new Error(
       'Refusing to seed the database in production. Pass --force to override.',
     );
   }
+}
+
+async function seed() {
+  // Check the production guard before importing dotenv, env.js (which validates
+  // MONGODB_URI/JWT_SECRET) or any model, then check again once .env is loaded.
+  assertSeedAllowed();
+  await import('dotenv/config');
+  assertSeedAllowed();
+
+  const [
+    { default: bcrypt },
+    { default: env },
+    { connectDb, disconnectDb },
+    { default: Expense },
+    { default: Group },
+    { default: Settlement },
+    { default: User },
+  ] = await Promise.all([
+    import('bcryptjs'),
+    import('../src/config/env.js'),
+    import('../src/db/connect.js'),
+    import('../src/models/Expense.js'),
+    import('../src/models/Group.js'),
+    import('../src/models/Settlement.js'),
+    import('../src/models/User.js'),
+  ]);
 
   await connectDb(env.MONGODB_URI);
   try {
