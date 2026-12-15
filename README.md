@@ -5,10 +5,7 @@
 Hisaab is a MERN web app for splitting shared expenses in a group (a hostel wing, a trip, flatmates) and settling up in the fewest payments. Record who paid, split the amount equally, by exact amounts or by percentage, see every member's net balance exact to the paisa, and get at most _n − 1_ suggested payments that bring the group to zero. It is the submission for the Frigga Cloud Software Developer Intern assessment; the full contract lives in [`docs/DESIGN.md`](docs/DESIGN.md).
 
 - **Repo:** <https://github.com/Bucke200/hisaab>
-- **Live demo:** _to be filled after deployment_
-
-<!-- fill: paste the live Vercel URL here and turn the line above into a link -->
-
+- **Live demo:** <https://hisaab-mocha.vercel.app/>
 - **Demo login:** `aarav@demo.in` / `demo1234` (seeded demo group **"Goa trip"**: Aarav is owed ₹800.00, Bhavya ₹300.00, Chetan owes ₹200.00, Diya owes ₹900.00, with three suggested transfers; Bhavya `bhavya@demo.in`, Chetan `chetan@demo.in` and Diya `diya@demo.in` share the same password)
 
 ## Features
@@ -210,7 +207,7 @@ _To be added after deployment: `docs/screenshots/validation-error.png`._
 
 ## AI development experience
 
-The design doc was the contract: `docs/DESIGN.md` froze the API specification, data model and error codes before any code was written, and `AGENTS.md` held the shared conventions (ES modules, naming, error shape, integer paise, test layout, file ownership). **OpenCode agents wrote most of the first draft of the code under my direction.** So far I have set up the repo, written the design doc and agent prompts, reviewed and merged every branch, and fixed follow-up issues. Still pending (and marked as placeholders in this README): deployment to the live URLs, the manual end-to-end run, screenshots and the demo GIF, and the Code0 activities.
+The design doc was the contract: `docs/DESIGN.md` froze the API specification, data model and error codes before any code was written, and `AGENTS.md` held the shared conventions (ES modules, naming, error shape, integer paise, test layout, file ownership). **OpenCode agents wrote most of the first draft of the code under my direction.** So far I have set up the repo, written the design doc and agent prompts, reviewed and merged every branch, and fixed follow-up issues. Still pending (and marked as placeholders in this README): the manual end-to-end run, screenshots and the demo GIF, and the Code0 activities.
 
 **Workflow.** OpenCode orchestration ran in phases, with a lead session using discovery/planner/coder/reviewer subagents:
 
@@ -313,7 +310,7 @@ The app runs on three free tiers: MongoDB Atlas (database), Render (API) and Ver
 ### MongoDB Atlas
 
 1. Create a free M0 cluster (Mumbai region, closest to users and Render's Singapore region) and a database user with read/write on the `hisaab` database only.
-2. Network access: allow `0.0.0.0/0`, because free Render services have no fixed outbound IP (password and TLS still protect the cluster; listed under limitations).
+2. Network access: add the outbound IP ranges listed in the Render service's **Connect → Outbound** tab for its region (Singapore) to Atlas Network Access; these ranges are shared across Render services in the same region and can change, so re-check the Outbound tab if Atlas starts refusing connections. Add your own IP address too for local development.
 3. Copy the connection string into `MONGODB_URI`. Indexes are created by Mongoose `autoIndex` on first start, and the seed script runs `syncIndexes()`.
 
 ### Render (API)
@@ -348,7 +345,7 @@ Run `npm run seed` once from the repo root with the Atlas `MONGODB_URI` in `serv
 ### Post-deploy smoke test
 
 1. `GET https://hisaab-9t2b.onrender.com/api/health` returns `{ "status": "ok", "db": "up" }`.
-2. Log in on the Vercel URL as `aarav@demo.in` / `demo1234`; "Goa trip" shows "You are owed ₹800.00". Vercel URL: _to be filled after deployment_.
+2. Log in on the [live app](https://hisaab-mocha.vercel.app/) as `aarav@demo.in` / `demo1234`; "Goa trip" shows "You are owed ₹800.00".
 3. Open Balances; the three transfers from A5 appear (Diya → Aarav ₹800, Chetan → Bhavya ₹200, Diya → Bhavya ₹100).
 4. Hard-refresh on `/groups/<id>`; the page loads, so the SPA fallback rewrite works.
 5. Dev tools show the `hisaab_token` cookie with `HttpOnly`, `Secure` and `SameSite=Lax`, and the first request after Render has slept still succeeds through the rewrite. If the rewrite times out while Render wakes, note it under limitations; TanStack Query retries queries.
@@ -398,7 +395,7 @@ npm run build                             # client production build
 
 ### Manual end-to-end script (deployed app)
 
-Run on the live app: Vercel URL _to be filled after deployment_; Render API <https://hisaab-9t2b.onrender.com>.
+Run on the live app: <https://hisaab-mocha.vercel.app/>; Render API <https://hisaab-9t2b.onrender.com>.
 
 1. Register two users in two browsers (one normal, one private window).
 2. User 1 creates "Goa trip" and adds user 2 by email; user 2 refreshes and sees it.
@@ -435,7 +432,7 @@ Screenshots for the README will come from this run.
 - **Sessions are 7-day JWTs with no revocation.** No refresh tokens; logout clears the cookie only in that browser, and a copied cookie stays valid until it expires.
 - **No real-time updates.** Other members' changes appear on navigation, focus or reload.
 - **Duplicated split preview logic.** The client `lib/money.js` has its own copy of `allocate` for live previews, kept in step with the server by shared test cases; a shared package would remove it.
-- **Free-tier hosting.** The Render API sleeps when idle, so the first request is slow (the login and register pages show "Waking up the server…" if a request takes over 3 seconds; `ProtectedRoute` only shows its "Checking your session" spinner); Atlas allows connections from `0.0.0.0/0` because free Render services have no fixed outbound IP.
+- **Free-tier hosting.** The Render API sleeps when idle, so the first request is slow (the login and register pages show "Waking up the server…" if a request takes over 3 seconds; `ProtectedRoute` only shows its "Checking your session" spinner); Atlas network access is restricted to Render's regional outbound IP ranges (plus the developer's IP); those ranges are shared by other Render services in the region and can change, so re-check the Render Outbound tab if connections fail.
 - **SHA-256 repository caveat.** This repo uses SHA-256 git object format: `actions/checkout` needs v6+ (v6.0.3 added support), and some third-party developer integrations may not support SHA-256 repositories yet.
 
 ### Future work
