@@ -25,7 +25,7 @@ All must-have requirements (F1–F10) are implemented:
 
 Stretch items F11–F13 (categories, removing members, CSV export) are not built.
 
-_20-second GIF (`docs/screenshots/demo.gif`): add expense → balances → record payment — to be recorded after deployment._
+_20-second GIF (`docs/screenshots/demo.gif`): add expense → balances → record payment — to be recorded during the manual end-to-end run._
 
 <!-- fill: record docs/screenshots/demo.gif and embed it here with ![Demo](docs/screenshots/demo.gif) -->
 
@@ -155,53 +155,53 @@ Open <http://localhost:5173>. Register a fresh account, or run `npm run seed` fi
 
 ## Screenshots
 
-Screenshots are planned from the manual end-to-end run on the deployed app and will be saved in `docs/screenshots/`. That folder currently holds only a `.gitkeep` placeholder; each section below is a placeholder to be filled after deployment.
+Screenshots are planned from the manual end-to-end run on the deployed app and will be saved in `docs/screenshots/`. That folder currently holds only a `.gitkeep` placeholder; each section below is a placeholder to be filled after that run.
 
 ### Login
 
-_To be added after deployment: `docs/screenshots/login.png`._
+_To be added after the manual end-to-end run: `docs/screenshots/login.png`._
 
 <!-- fill: add docs/screenshots/login.png and replace this line with the image -->
 
 ### My groups
 
-_To be added after deployment: `docs/screenshots/groups.png`._
+_To be added after the manual end-to-end run: `docs/screenshots/groups.png`._
 
 <!-- fill: add docs/screenshots/groups.png and replace this line with the image -->
 
 ### Expense form — equal split
 
-_To be added after deployment: `docs/screenshots/expense-equal.png`._
+_To be added after the manual end-to-end run: `docs/screenshots/expense-equal.png`._
 
 <!-- fill: add docs/screenshots/expense-equal.png and replace this line with the image -->
 
 ### Expense form — exact amounts
 
-_To be added after deployment: `docs/screenshots/expense-exact.png`._
+_To be added after the manual end-to-end run: `docs/screenshots/expense-exact.png`._
 
 <!-- fill: add docs/screenshots/expense-exact.png and replace this line with the image -->
 
 ### Expense form — percentage split
 
-_To be added after deployment: `docs/screenshots/expense-percentage.png`._
+_To be added after the manual end-to-end run: `docs/screenshots/expense-percentage.png`._
 
 <!-- fill: add docs/screenshots/expense-percentage.png and replace this line with the image -->
 
 ### Balances with suggested transfers
 
-_To be added after deployment: `docs/screenshots/balances.png`._
+_To be added after the manual end-to-end run: `docs/screenshots/balances.png`._
 
 <!-- fill: add docs/screenshots/balances.png and replace this line with the image -->
 
 ### Settled state
 
-_To be added after deployment: `docs/screenshots/settled.png`._
+_To be added after the manual end-to-end run: `docs/screenshots/settled.png`._
 
 <!-- fill: add docs/screenshots/settled.png and replace this line with the image -->
 
 ### Validation error
 
-_To be added after deployment: `docs/screenshots/validation-error.png`._
+_To be added after the manual end-to-end run: `docs/screenshots/validation-error.png`._
 
 <!-- fill: add docs/screenshots/validation-error.png and replace this line with the image -->
 
