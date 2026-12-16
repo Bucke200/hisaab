@@ -71,7 +71,7 @@ export default function MemberList({
 
   const pendingIsSelf = pendingRemove && pendingRemove.id === currentUserId;
   const confirmMessage = pendingRemove
-    ? `Remove ${pendingRemove.name}${pendingIsSelf ? ' (you)' : ''} from the group? Their past expenses and payments will stay.`
+    ? `Remove ${pendingRemove.name}${pendingIsSelf ? ' (you)' : ''} from the group? They will lose access to the group.`
     : undefined;
 
   return (

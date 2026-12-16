@@ -377,152 +377,183 @@ async function setupRemovalGroup() {
 }
 
 describe('DELETE /api/groups/:groupId/members/:userId', () => {
-  it('removes a settled-up member, keeps remaining nets summing to 0 and preserves history', async () => {
-    const { aarav, bhavya, chetan, diya, group } = await setupRemovalGroup();
+  it('returns 422 MEMBER_HAS_HISTORY when a settled-up member appears in an expense and its settlements (repro)', async () => {
+    const { user: aarav } = await createUser({
+      name: 'Aarav',
+      email: 'aarav@example.com',
+    });
+    const { user: bhavya } = await createUser({
+      name: 'Bhavya',
+      email: 'bhavya@example.com',
+    });
+    const { user: chetan } = await createUser({
+      name: 'Chetan',
+      email: 'chetan@example.com',
+    });
+    const group = await createGroup({
+      name: 'Goa trip',
+      creator: aarav,
+      members: [bhavya, chetan],
+    });
     const aaravAgent = createAuthedAgent(aarav);
     const bhavyaAgent = createAuthedAgent(bhavya);
 
-    const dinner = await aaravAgent
+    const dinner = await createAuthedAgent(chetan)
       .post(`/api/groups/${group._id}/expenses`)
       .send({
         description: 'Dinner',
-        amountPaise: 10000,
-        paidBy: id(aarav),
+        amountPaise: 9000,
+        paidBy: id(chetan),
         splitType: 'equal',
-        participants: [{ user: id(aarav) }, { user: id(bhavya) }],
+        participants: [
+          { user: id(aarav) },
+          { user: id(bhavya) },
+          { user: id(chetan) },
+        ],
       });
     expect(dinner.status).toBe(201);
 
-    const cab = await aaravAgent
-      .post(`/api/groups/${group._id}/expenses`)
-      .send({
-        description: 'Cab',
-        amountPaise: 20000,
-        paidBy: id(chetan),
-        splitType: 'equal',
-        participants: [{ user: id(chetan) }, { user: id(diya) }],
-      });
-    expect(cab.status).toBe(201);
-
-    const settlement = await bhavyaAgent
+    const settleA = await aaravAgent
       .post(`/api/groups/${group._id}/settlements`)
-      .send({
-        from: id(bhavya),
-        to: id(aarav),
-        amountPaise: 5000,
-      });
-    expect(settlement.status).toBe(201);
+      .send({ from: id(aarav), to: id(chetan), amountPaise: 3000 });
+    expect(settleA.status).toBe(201);
+
+    const settleB = await bhavyaAgent
+      .post(`/api/groups/${group._id}/settlements`)
+      .send({ from: id(bhavya), to: id(chetan), amountPaise: 3000 });
+    expect(settleB.status).toBe(201);
 
     const before = await aaravAgent.get(`/api/groups/${group._id}/balances`);
     expect(before.status).toBe(200);
     expect(
-      before.body.members.find((member) => member.user.id === id(bhavya))
+      before.body.members.find((member) => member.user.id === id(chetan))
+        .netPaise,
+    ).toBe(0);
+    expect(
+      before.body.members.reduce((sum, member) => sum + member.netPaise, 0),
+    ).toBe(0);
+
+    const removed = await aaravAgent.delete(
+      `/api/groups/${group._id}/members/${chetan._id}`,
+    );
+    expect(removed.status).toBe(422);
+    expect(removed.body.error.code).toBe('MEMBER_HAS_HISTORY');
+    expect(removed.body.error.message).toBe(
+      'Member has expense or settlement history and cannot be removed',
+    );
+    expect(removed.body.error.details).toEqual({
+      expenseCount: 1,
+      settlementCount: 2,
+    });
+
+    const deletedExpense = await aaravAgent.delete(
+      `/api/expenses/${dinner.body.id}`,
+    );
+    expect(deletedExpense.status).toBe(204);
+
+    const after = await aaravAgent.get(`/api/groups/${group._id}/balances`);
+    expect(after.status).toBe(200);
+    expect(after.body.members).toEqual([
+      { user: { id: id(aarav), name: 'Aarav' }, netPaise: 3000 },
+      { user: { id: id(bhavya), name: 'Bhavya' }, netPaise: 3000 },
+      { user: { id: id(chetan), name: 'Chetan' }, netPaise: -6000 },
+    ]);
+    expect(
+      after.body.members.reduce((sum, member) => sum + member.netPaise, 0),
+    ).toBe(0);
+
+    const fetched = await aaravAgent.get(`/api/groups/${group._id}`);
+    expect(fetched.status).toBe(200);
+    expect(fetched.body.members.map((member) => member.id)).toEqual([
+      id(aarav),
+      id(bhavya),
+      id(chetan),
+    ]);
+  });
+
+  it('returns 422 MEMBER_HAS_HISTORY for a zero-net member with settlement-only history', async () => {
+    const { aarav, bhavya, chetan, group } = await setupRemovalGroup();
+    const aaravAgent = createAuthedAgent(aarav);
+    const bhavyaAgent = createAuthedAgent(bhavya);
+    const chetanAgent = createAuthedAgent(chetan);
+
+    const first = await bhavyaAgent
+      .post(`/api/groups/${group._id}/settlements`)
+      .send({ from: id(bhavya), to: id(aarav), amountPaise: 5000 });
+    expect(first.status).toBe(201);
+
+    const second = await chetanAgent
+      .post(`/api/groups/${group._id}/settlements`)
+      .send({ from: id(chetan), to: id(bhavya), amountPaise: 5000 });
+    expect(second.status).toBe(201);
+
+    const balances = await aaravAgent.get(`/api/groups/${group._id}/balances`);
+    expect(balances.status).toBe(200);
+    expect(
+      balances.body.members.find((member) => member.user.id === id(bhavya))
         .netPaise,
     ).toBe(0);
 
-    const removed = await createAuthedAgent(chetan).delete(
+    const res = await aaravAgent.delete(
       `/api/groups/${group._id}/members/${bhavya._id}`,
     );
-    expect(removed.status).toBe(200);
-    expect(removed.body).toEqual({
-      id: String(group._id),
-      name: 'Goa trip',
-      members: [
-        { id: id(aarav), name: 'Aarav', email: 'aarav@example.com' },
-        { id: id(chetan), name: 'Chetan', email: 'chetan@example.com' },
-        { id: id(diya), name: 'Diya', email: 'diya@example.com' },
-      ],
-      createdBy: { id: id(aarav), name: 'Aarav' },
-      createdAt: expect.any(String),
-      updatedAt: expect.any(String),
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe('MEMBER_HAS_HISTORY');
+    expect(res.body.error.details).toEqual({
+      expenseCount: 0,
+      settlementCount: 2,
     });
 
-    const removedAccess = await bhavyaAgent.get(`/api/groups/${group._id}`);
+    const fetched = await aaravAgent.get(`/api/groups/${group._id}`);
+    expect(fetched.body.members.map((member) => member.id)).toContain(
+      id(bhavya),
+    );
+  });
+
+  it('removes a pristine member with no history, denies access, keeps nets summing to 0 and allows re-adding by email', async () => {
+    const { aarav, group } = await setupRemovalGroup();
+    const { user: esha } = await createUser({
+      name: 'Esha',
+      email: 'esha@example.com',
+    });
+    const aaravAgent = createAuthedAgent(aarav);
+    const eshaAgent = createAuthedAgent(esha);
+
+    const added = await aaravAgent
+      .post(`/api/groups/${group._id}/members`)
+      .send({ email: esha.email });
+    expect(added.status).toBe(201);
+    expect(added.body.members).toHaveLength(5);
+
+    const removed = await aaravAgent.delete(
+      `/api/groups/${group._id}/members/${esha._id}`,
+    );
+    expect(removed.status).toBe(200);
+    expect(removed.body.members).toHaveLength(4);
+    expect(removed.body.members.some((member) => member.id === id(esha))).toBe(
+      false,
+    );
+
+    const removedAccess = await eshaAgent.get(`/api/groups/${group._id}`);
     expect(removedAccess.status).toBe(404);
     expect(removedAccess.body.error.code).toBe('GROUP_NOT_FOUND');
 
     const balances = await aaravAgent.get(`/api/groups/${group._id}/balances`);
     expect(balances.status).toBe(200);
-    expect(balances.body.members).toEqual([
-      { user: { id: id(aarav), name: 'Aarav' }, netPaise: 0 },
-      { user: { id: id(chetan), name: 'Chetan' }, netPaise: 10000 },
-      { user: { id: id(diya), name: 'Diya' }, netPaise: -10000 },
-    ]);
     expect(
       balances.body.members.reduce((sum, member) => sum + member.netPaise, 0),
     ).toBe(0);
-
-    const historicalExpense = await aaravAgent.get(
-      `/api/expenses/${dinner.body.id}`,
+    expect(balances.body.members.every((member) => member.netPaise === 0)).toBe(
+      true,
     );
-    expect(historicalExpense.status).toBe(200);
-    expect(historicalExpense.body.paidBy).toEqual({
-      id: id(aarav),
-      name: 'Aarav',
-    });
-    expect(historicalExpense.body.splits).toEqual([
-      {
-        user: { id: id(aarav), name: 'Aarav' },
-        amountPaise: 5000,
-        input: null,
-      },
-      {
-        user: { id: id(bhavya), name: 'Bhavya' },
-        amountPaise: 5000,
-        input: null,
-      },
-    ]);
-
-    const settlements = await aaravAgent.get(
-      `/api/groups/${group._id}/settlements`,
-    );
-    expect(settlements.status).toBe(200);
-    expect(settlements.body.items).toHaveLength(1);
-    expect(settlements.body.items[0].from).toEqual({
-      id: id(bhavya),
-      name: 'Bhavya',
-    });
-
-    const patchOld = await aaravAgent
-      .patch(`/api/expenses/${dinner.body.id}`)
-      .send({
-        description: 'Dinner edited',
-        amountPaise: 10000,
-        paidBy: id(aarav),
-        splitType: 'equal',
-        participants: [{ user: id(aarav) }, { user: id(bhavya) }],
-      });
-    expect(patchOld.status).toBe(422);
-    expect(patchOld.body.error.code).toBe('INVALID_PARTICIPANT');
-
-    const patchReassigned = await aaravAgent
-      .patch(`/api/expenses/${dinner.body.id}`)
-      .send({
-        description: 'Dinner reassigned',
-        amountPaise: 10000,
-        paidBy: id(aarav),
-        splitType: 'equal',
-        participants: [{ user: id(aarav) }],
-      });
-    expect(patchReassigned.status).toBe(200);
-    expect(patchReassigned.body.updatedBy).toEqual({
-      id: id(aarav),
-      name: 'Aarav',
-    });
 
     const readded = await aaravAgent
       .post(`/api/groups/${group._id}/members`)
-      .send({ email: 'bhavya@example.com' });
+      .send({ email: esha.email });
     expect(readded.status).toBe(201);
-    expect(readded.body.members).toHaveLength(4);
-    expect(
-      readded.body.members.some(
-        (member) =>
-          member.id === id(bhavya) && member.email === 'bhavya@example.com',
-      ),
-    ).toBe(true);
+    expect(readded.body.members).toHaveLength(5);
 
-    const accessRestored = await bhavyaAgent.get(`/api/groups/${group._id}`);
+    const accessRestored = await eshaAgent.get(`/api/groups/${group._id}`);
     expect(accessRestored.status).toBe(200);
   });
 

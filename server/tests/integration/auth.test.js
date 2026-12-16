@@ -50,6 +50,15 @@ describe('environment validation', () => {
     expect(parsed.JWT_EXPIRES_IN).toBe('7d');
     expect(parsed.PORT).toBe(5000);
     expect(parsed.RATE_LIMIT_IP_SOURCE).toBe('ip');
+    expect(parsed.RATE_LIMIT_IP_HOPS).toBe(1);
+  });
+
+  it('coerces RATE_LIMIT_IP_HOPS and rejects values below 1', () => {
+    const parsed = parseEnv({ NODE_ENV: 'test', RATE_LIMIT_IP_HOPS: '2' });
+    expect(parsed.RATE_LIMIT_IP_HOPS).toBe(2);
+    expect(() =>
+      parseEnv({ NODE_ENV: 'test', RATE_LIMIT_IP_HOPS: '0' }),
+    ).toThrow(/RATE_LIMIT_IP_HOPS/);
   });
 });
 
@@ -291,13 +300,45 @@ describe('POST /api/auth/logout', () => {
     expect(meRes.body.error.code).toBe('AUTH_REQUIRED');
   });
 
-  it('returns 401 AUTH_REQUIRED without a session', async () => {
+  it('returns 204 and clears the cookie without a session', async () => {
     const res = await request(app)
       .post('/api/auth/logout')
       .set('X-Requested-With', 'hisaab');
 
-    expect(res.status).toBe(401);
-    expect(res.body.error.code).toBe('AUTH_REQUIRED');
+    expect(res.status).toBe(204);
+    expect(res.text).toBe('');
+    const clearedCookie = getSessionCookie(res);
+    expect(clearedCookie).toBeDefined();
+    expect(clearedCookie).toMatch(/hisaab_token=;/);
+    expect(clearedCookie).toMatch(/Path=\/api/);
+    expect(clearedCookie).toMatch(/Expires=Thu, 01 Jan 1970 00:00:00 GMT/);
+  });
+
+  it('returns 204 and clears the cookie with an expired token', async () => {
+    const token = jwt.sign(
+      { sub: USER_ID, exp: Math.floor(Date.now() / 1000) - 60 },
+      env.JWT_SECRET,
+      { algorithm: 'HS256' },
+    );
+
+    const res = await request(app)
+      .post('/api/auth/logout')
+      .set('X-Requested-With', 'hisaab')
+      .set('Cookie', `hisaab_token=${token}`);
+
+    expect(res.status).toBe(204);
+    expect(res.text).toBe('');
+    const clearedCookie = getSessionCookie(res);
+    expect(clearedCookie).toBeDefined();
+    expect(clearedCookie).toMatch(/hisaab_token=;/);
+    expect(clearedCookie).toMatch(/Expires=Thu, 01 Jan 1970 00:00:00 GMT/);
+  });
+
+  it('returns 403 CSRF_HEADER_MISSING even without a session', async () => {
+    const res = await request(app).post('/api/auth/logout');
+
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('CSRF_HEADER_MISSING');
   });
 });
 

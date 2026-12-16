@@ -23,7 +23,7 @@ router.post(
   login,
 );
 
-router.post('/logout', requireAuth, logout);
+router.post('/logout', logout);
 
 router.get('/me', requireAuth, me);
 

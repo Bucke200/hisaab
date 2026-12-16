@@ -46,7 +46,7 @@ The must-have list below is the scope for submission; anything marked stretch is
 | F9 | Record a settlement payment, list recorded payments, delete a mistaken one; balances update | Must |
 | F10 | Seed script that creates demo users and a demo group | Must |
 | F11 | Expense categories and a per-category total | Stretch — built |
-| F12 | Remove a member whose net balance is zero | Stretch — built |
+| F12 | Remove a member whose net balance is zero and who has no expense or settlement history | Stretch — built |
 | F13 | Export a group's expenses as CSV | Stretch — built |
 
 ### Non-functional requirements
@@ -536,7 +536,7 @@ Non-members get **404, not 403**, for group routes. A 403 would confirm that a g
 
 ### Rate limiting and other protections
 
-- Login and register have two limits (express-rate-limit), each returning 429 `RATE_LIMITED`: 10 failed logins per 15 minutes per email address, which does not depend on IP at all, and 100 requests per 15 minutes per client IP. **The proxy problem:** requests pass through Vercel's rewrite and then Render's proxy. With `app.set('trust proxy', 1)`, `req.ip` may be Vercel's egress address. If so, every user shares one IP bucket, so one busy minute locks everyone out, and the per-IP limit protects nothing. Never key on the leftmost `X-Forwarded-For` entry either: the client writes it and can fake it. Instead the IP key comes from `RATE_LIMIT_IP_SOURCE`, either `ip` (default) or the name of a header that a proxy sets and the client cannot override. After deploy, log `req.ip` and the forwarding headers once and choose the setting from what they show. The per-email limit keeps password guessing covered whichever way that goes.
+- Login and register have two limits (express-rate-limit), each returning 429 `RATE_LIMITED`: 10 failed logins per 15 minutes per email address, which does not depend on IP at all, and 100 requests per 15 minutes per client IP. **The proxy problem:** requests pass through Vercel's rewrite and then Render's proxy. With `app.set('trust proxy', 1)`, `req.ip` may be Vercel's egress address. If so, every user shares one IP bucket, so one busy minute locks everyone out, and the per-IP limit protects nothing. Never key on the leftmost `X-Forwarded-For` entry either: the client writes it and can fake it. Instead the IP key comes from `RATE_LIMIT_IP_SOURCE`, either `ip` (default) or the name of a header that a proxy sets and the client cannot override. When that header is comma-separated, pure `pickHeaderEntry(headerValue, RATE_LIMIT_IP_HOPS)` splits it on commas, trims each entry, drops empty entries and returns the `RATE_LIMIT_IP_HOPS`-th entry from the right (`1` by default = the rightmost entry; `2` = second-from-right, and so on), so the client-written leftmost entry is never used. If the header is missing, empty or has fewer entries than `RATE_LIMIT_IP_HOPS`, the key falls back to `req.ip` (`unknown` when absent). Set `RATE_LIMIT_IP_HOPS` to match the number of trusted proxy hops in front of the API. After deploy, log `req.ip` and the forwarding headers once and choose the settings from what they show. The per-email limit keeps password guessing covered whichever way that goes.
 - JSON body limit 10 kb, which is far above any valid request and blocks oversized payloads.
 - helmet for security headers. No CORS middleware: the browser reaches the API only through the same-origin rewrite, so a cross-origin page gets no CORS headers and the browser blocks its calls.
 - Mongoose `sanitizeFilter` is on, and every input passes zod first, so objects such as `{ "$gt": "" }` can never reach a query as an operator.
@@ -556,7 +556,7 @@ The token is kept in an httpOnly cookie named `hisaab_token`, so JavaScript on t
 
 GET requests change nothing, so they need no header. Login and register are POSTs, so they carry it too.
 
-**Logout** calls `POST /api/auth/logout`, which clears the cookie with the same attributes; the client then resets its auth state. A JWT cannot be revoked before it expires, so a copied cookie stays valid for up to 7 days; server-side revocation is future work.
+**Logout** calls `POST /api/auth/logout`, which clears the cookie with the same attributes and always returns 204, whether or not a valid session is present; it needs the CSRF header like every other POST/PATCH/DELETE but no authentication. The client then resets its auth state. A JWT cannot be revoked before it expires, so a copied cookie stays valid for up to 7 days; server-side revocation is future work.
 
 ## API specification
 
@@ -577,6 +577,7 @@ The API is JSON over HTTPS under `/api`, with 21 endpoints (the CSV export retur
 | GET | `/api/health` | No |  | 200 `{ status: "ok", db: "up" }` |
 | POST | `/api/auth/register` | No | `name, email, password` | 201 `{ user }` + session cookie |
 | POST | `/api/auth/login` | No | `email, password` | 200 `{ user }` + session cookie |
+| POST | `/api/auth/logout` | No |  | 204, clears session cookie (idempotent; CSRF header still required) |
 | GET | `/api/auth/me` | Yes |  | 200 `{ user }` |
 | GET | `/api/groups` | Yes |  | 200 `[{ id, name, memberCount, myNetPaise, updatedAt }]` |
 | POST | `/api/groups` | Yes | `name` | 201 group |
@@ -591,7 +592,7 @@ The API is JSON over HTTPS under `/api`, with 21 endpoints (the CSV export retur
 | GET, POST | `/api/groups/:groupId/settlements` | Member | `from, to, amountPaise, note?` | 200 list / 201 settlement |
 | DELETE | `/api/settlements/:settlementId` | Member |  | 204 |
 
-`POST /api/auth/logout` (logged in, no body) clears the session cookie and returns 204. Every POST, PATCH and DELETE must send `X-Requested-With: hisaab`, or it gets 403 `CSRF_HEADER_MISSING`.
+`POST /api/auth/logout` (no body, no authentication required; idempotent) clears the session cookie and returns 204 even when the cookie is missing or expired. Every POST, PATCH and DELETE, including logout, must send `X-Requested-With: hisaab`, or it gets 403 `CSRF_HEADER_MISSING`.
 
 **Settlement rules.** A settlement may be larger than what `from` currently owes: the server accepts any positive amount, because someone may really pay extra, and the balances simply flip sign. The client warns before saving an overpayment (see RecordPaymentDialog). Any member can delete a settlement that was recorded by mistake, which restores the balances.
 
@@ -686,7 +687,7 @@ These are the Goa trip numbers from A4 and A5, and they double as the expected o
 Built after the must-haves were deployed; the core contract above is unchanged and the API now has 21 endpoints.
 
 - **F11 — Expense categories and totals.** `Expense.category` is an optional string enum `EXPENSE_CATEGORIES = ['food', 'transport', 'stay', 'activities', 'shopping', 'other']` (unset in Mongo when null/omitted). `baseExpenseShape.category = z.enum(EXPENSE_CATEGORIES).nullable().optional()`; create and full-replacement `PATCH` set `category = body.category ?? undefined`, so omitting or clearing it clears the category; serialized expenses always include `category` (enum value or `null`). `GET /api/groups/:groupId/expenses/totals` (Member) aggregates by category with an ObjectId `$match` and returns `200 { totalPaise, count, categories: [{ category, totalPaise, count }] }` — non-empty buckets only, sorted by `totalPaise` desc, `category === null` ("Uncategorised") last, then `category` asc; an empty group returns `{ totalPaise: 0, count: 0, categories: [] }`. Errors: 400/401/404 `GROUP_NOT_FOUND`. Seed data sets Dinner and Snacks to `food` and Cab to `transport` (Goa balances unchanged).
-- **F12 — Remove a member whose net balance is zero.** `DELETE /api/groups/:groupId/members/:userId` (Member; requires `X-Requested-With: hisaab` else 403 `CSRF_HEADER_MISSING`; 400 for bad ids; 404 `GROUP_NOT_FOUND` for non-members). Any member may call it, including self-removal when allowed. Service checks in order: target not in `group.members` → 404 `MEMBER_NOT_FOUND`; target is `group.createdBy` → 422 `CANNOT_REMOVE_CREATOR`; the member's net (from a shared unpopulated `computeGroupNets` using the same `$facet` aggregations and `computeNet` as balances) is not 0 → 422 `MEMBER_HAS_BALANCE` with `details: { netPaise }`. On success it pulls the member, saves the group and returns `200` with the populated group. **Historical references:** past expenses and settlements keep the removed user's id (they still populate as `{ id, name }` and group nets still sum to 0 because the removed net was 0). Editing an old expense that still lists them as payer or participant returns 422 `INVALID_PARTICIPANT` until it is reassigned to current members.
+- **F12 — Remove a member whose net balance is zero and who has no expense or settlement history.** `DELETE /api/groups/:groupId/members/:userId` (Member; requires `X-Requested-With: hisaab` else 403 `CSRF_HEADER_MISSING`; 400 for bad ids; 404 `GROUP_NOT_FOUND` for non-members). Any member may call it, including self-removal when allowed. Service checks in order: target not in `group.members` → 404 `MEMBER_NOT_FOUND`; target is `group.createdBy` → 422 `CANNOT_REMOVE_CREATOR`; the member's net (from a shared unpopulated `computeGroupNets` using the same `$facet` aggregations and `computeNet` as balances) is not 0 → 422 `MEMBER_HAS_BALANCE` with `details: { netPaise }`; any expense in the group where the member is `paidBy` or appears in `splits.user`, or any settlement where the member is `from` or `to` → 422 `MEMBER_HAS_HISTORY` with `details: { expenseCount, settlementCount }` (counts from `Expense.countDocuments` and `Settlement.countDocuments`). On success it pulls the member, saves the group and returns `200` with the populated group. **Why no history:** balances are derived from expenses and settlements but list only current members, so removing a member who still appeared in history would make group nets stop summing to zero; blocking removal keeps every historical reference pointing at a current member and avoids any `INVALID_PARTICIPANT` edit caveat after removal.
 - **F13 — CSV export.** `GET /api/groups/:groupId/expenses/export` (Member; 400/401/404 `GROUP_NOT_FOUND`) returns every expense in the group, unpaginated, sorted `date` desc then `_id` desc (an empty group returns the header row only), as `200` with `Content-Type: text/csv; charset=utf-8` and `Content-Disposition: attachment; filename="<slug>-expenses.csv"` (`<slug>` = lowercased ASCII `[a-z0-9]+` runs joined by `-`, fallback `group`). Exactly 11 columns: `id,date,description,category,amountPaise,amountRupees,paidBy,splitType,splits,createdBy,updatedBy` (`date` ISO UTC; `category` and `updatedBy` empty when null; `amountRupees` is integer rupees with two paise digits, never floats; `splits` is `"<Name>:<rupees>"` joined by `"; "`). Fields containing `,`, `"`, CR or LF are quoted with `"` doubled (RFC 4180) and lines end with `\r\n`.
 
 Client side: `api/expenses.js` exports `EXPENSE_CATEGORIES`, `CATEGORY_LABELS`, `getExpenseTotals` and `exportExpensesCsv` (plain GET string so JSON error normalization and the 401 redirect still work, with the Blob download built client-side); `useExpenseTotals` caches under `['expenseTotals', groupId]`, and `useRemoveMember` invalidates `['group', groupId]`, `['balances', groupId]` and `['groups']`.
@@ -865,14 +866,20 @@ The test pyramid puts most cases on the pure domain functions, a full set of API
 - All zero → empty list; two people → one transfer.
 - Property: applying the transfers to the nets leaves everyone at 0, and the count is at most (non-zero members − 1).
 
+**`pickHeaderEntry` (rate-limit IP header parsing)**
+
+- `hops = 1` returns the rightmost entry; `hops = 2` returns the second-from-right; a spoofed leftmost entry is ignored.
+- Missing, empty or fewer entries than `hops` → `null`; whitespace is trimmed and empty entries dropped; single-value header works.
+- `parseEnv` defaults `RATE_LIMIT_IP_HOPS` to 1 and rejects values below 1.
+
 ### Integration tests (Jest + Supertest + mongodb-memory-server)
 
 Setup: `beforeAll` starts an in-memory MongoDB and connects Mongoose; `afterEach` clears all collections; `afterAll` disconnects and stops it. Factories create users and groups and return a logged-in `supertest.agent`, which keeps the cookie and sends the CSRF header, so each test reads as setup, action, assertion.
 
 | Area | Cases |
 | --- | --- |
-| Auth | register 201 sets an `HttpOnly; SameSite=Lax` cookie and puts no token in the body; duplicate email 409; weak password 400; login wrong password 401 with the same message as unknown email; `/me` without the cookie 401; expired token 401 `TOKEN_EXPIRED`; `alg: none` token 401; POST without `X-Requested-With` 403 `CSRF_HEADER_MISSING`; logout clears the cookie |
-| Groups | create 201 with creator as member; list shows only my groups with `myNetPaise`; non-member GET 404; invalid id 400; add member by email 201; unknown email 404; existing member 409; a 51st member 422 `GROUP_FULL` |
+| Auth | register 201 sets an `HttpOnly; SameSite=Lax` cookie and puts no token in the body; duplicate email 409; weak password 400; login wrong password 401 with the same message as unknown email; `/me` without the cookie 401; expired token 401 `TOKEN_EXPIRED`; `alg: none` token 401; POST without `X-Requested-With` 403 `CSRF_HEADER_MISSING`; logout returns 204 and clears the cookie with a valid session, without a session and with an expired token; logout without `X-Requested-With` 403 `CSRF_HEADER_MISSING` |
+| Groups | create 201 with creator as member; list shows only my groups with `myNetPaise`; non-member GET 404; invalid id 400; add member by email 201; unknown email 404; existing member 409; a 51st member 422 `GROUP_FULL`; member removal: pristine member removed 200 (removed member 404, nets sum to 0, re-add 201), self-removal 200, `MEMBER_NOT_FOUND` 404, `CANNOT_REMOVE_CREATOR` 422, `MEMBER_HAS_BALANCE` 422 with `netPaise` (both signs), `MEMBER_HAS_HISTORY` 422 with `{ expenseCount, settlementCount }` for the settled-up expense+settlements repro and settlement-only history |
 | Expenses | equal create 201 and splits sum to total; exact mismatch 422 with details; percentages not summing to 10,000 400; participant not in group 422; duplicate participant 400; another member's PATCH 200 with updatedBy set; non-member PATCH 404; PATCH recomputes splits; DELETE 204; pagination returns newest first with correct `total` |
 | Balances | Goa trip scenario returns the exact JSON in the API section; after deleting E3, balances update; aggregate `$match` uses ObjectId (regression test for the all-zero bug) |
 | Settlements | record D → A 80,000 then balances show 2 remaining transfers; `from` = `to` 400; non-member party 422; DELETE by a member 204 and balances revert; an amount above what `from` owes is accepted and flips the sign |
@@ -921,7 +928,8 @@ The app runs on three free tiers: MongoDB Atlas (database), Render (API) and Ver
 | `JWT_EXPIRES_IN` | Render | `7d` |  |
 | `NODE_ENV` | Render | `production` | Hides stacks, switches log format |
 | `PORT` | Render sets it |  | Server reads `process.env.PORT` |
-| `RATE_LIMIT_IP_SOURCE` | Render, local .env (optional) | `ip` | Defaults to `ip`; or the name of a header a proxy sets. Choose after deploy (see Rate limiting) |
+| `RATE_LIMIT_IP_SOURCE` | Render, local .env (optional) | `ip` | Defaults to `ip`; or the name of a header a proxy sets. Comma-separated values are parsed from the right using `RATE_LIMIT_IP_HOPS` entries; the client-written leftmost entry is never used. Choose after deploy (see Rate limiting) |
+| `RATE_LIMIT_IP_HOPS` | Render, local .env (optional) | `1` | Defaults to `1`; which comma-separated entry from the right of `RATE_LIMIT_IP_SOURCE` is the client IP (match the trusted proxy hop count) |
 
 `config/env.js` parses these with zod at startup and exits with a clear message if any is missing. Both `.env.example` files list every variable with a placeholder; real `.env` files are in `.gitignore`.
 
@@ -1123,7 +1131,7 @@ The README covers Frigga's nine required items first and in their order, so a re
 - Balances are recomputed on every request. That is fast at group scale, but a group with very many expenses would need a cached balance updated in a transaction.
 - Settle-up uses greedy matching: at most n − 1 payments, not always the true minimum (counterexample in A5).
 - INR only; no currency conversion.
-- Members must already have an account; no email invites. A member can be removed only when their net balance is exactly zero, and the creator cannot be removed; removing a member keeps their historical expenses and settlements, so editing an old expense that still lists them returns 422 `INVALID_PARTICIPANT` until it is reassigned to current members.
+- Members must already have an account; no email invites. A member can be removed only when their net balance is exactly zero, they have no expense or settlement history in the group (otherwise 422 `MEMBER_HAS_HISTORY`), and they are not the creator; the creator can never be removed.
 - Any member can edit or delete any expense in the group. Only the last editor is kept; there is no full edit history and no undo for deletes.
 - Sessions last 7 days with no refresh tokens, and a token cannot be revoked early: logout clears the cookie only in that browser.
 - No real-time updates between users; data refreshes on navigation, focus or reload.
@@ -1133,7 +1141,7 @@ The README covers Frigga's nine required items first and in their order, so a re
 ### Future work
 
 - Optimal settle-up for small groups: an exact search over subsets that sum to zero is practical up to about 15 members, with greedy as the fallback.
-- Email invites with a signed invite link; a self-service "leave group" flow for settled members.
+- Email invites with a signed invite link; a self-service "leave group" flow for members with no history.
 - Refresh tokens and server-side session revocation.
 - Shared `@hisaab/core` package for the money functions used by both client and server.
 - Monthly charts and receipt photos (expense categories and CSV export are now implemented as stretch F11 and F13).

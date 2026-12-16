@@ -15,6 +15,7 @@ export const envSchema = z.object({
     .min(32, 'JWT_SECRET must be at least 32 characters long'),
   JWT_EXPIRES_IN: z.string().trim().min(1).default('7d'),
   RATE_LIMIT_IP_SOURCE: z.string().trim().min(1).default('ip'),
+  RATE_LIMIT_IP_HOPS: z.coerce.number().int().min(1).default(1),
 });
 
 export function parseEnv(raw = process.env) {

@@ -3,7 +3,12 @@ import axios from 'axios';
 export const NETWORK_ERROR_MESSAGE =
   "Can't reach the server. Check your connection and try again.";
 
-const AUTH_EXEMPT_PATHS = ['/auth/login', '/auth/register', '/auth/me'];
+const AUTH_EXEMPT_PATHS = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/me',
+  '/auth/logout',
+];
 
 export class ApiClientError extends Error {
   constructor({ status, code, message, details }) {

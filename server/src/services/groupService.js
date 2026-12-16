@@ -1,4 +1,6 @@
+import Expense from '../models/Expense.js';
 import Group from '../models/Group.js';
+import Settlement from '../models/Settlement.js';
 import User from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
 import { computeGroupNets, getMyNetsByGroup } from './balanceService.js';
@@ -121,6 +123,24 @@ export async function removeMember(group, userId) {
       'MEMBER_HAS_BALANCE',
       'Member must have a zero net balance before removal',
       { netPaise },
+    );
+  }
+  const [expenseCount, settlementCount] = await Promise.all([
+    Expense.countDocuments({
+      group: group._id,
+      $or: [{ paidBy: userId }, { 'splits.user': userId }],
+    }),
+    Settlement.countDocuments({
+      group: group._id,
+      $or: [{ from: userId }, { to: userId }],
+    }),
+  ]);
+  if (expenseCount > 0 || settlementCount > 0) {
+    throw new ApiError(
+      422,
+      'MEMBER_HAS_HISTORY',
+      'Member has expense or settlement history and cannot be removed',
+      { expenseCount, settlementCount },
     );
   }
   group.members.pull(userId);

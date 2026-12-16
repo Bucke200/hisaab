@@ -134,7 +134,7 @@ describe('MemberList', () => {
     let dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('Remove member?');
     expect(dialog).toHaveTextContent(
-      'Remove Bhavya from the group? Their past expenses and payments will stay.',
+      'Remove Bhavya from the group? They will lose access to the group.',
     );
 
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -177,13 +177,13 @@ describe('MemberList', () => {
     expect(onToast).not.toHaveBeenCalledWith('Member removed');
   });
 
-  it('shows an error toast when removal fails', async () => {
+  it('shows the server error message in an error toast when removal fails with MEMBER_HAS_HISTORY', async () => {
     const user = userEvent.setup();
+    const message =
+      'Member has expense or settlement history and cannot be removed';
     const { onToast } = renderMemberList({
       removeMember: {
-        mutateAsync: vi
-          .fn()
-          .mockRejectedValue(new Error('Member has a balance')),
+        mutateAsync: vi.fn().mockRejectedValue(new Error(message)),
       },
     });
 
@@ -196,9 +196,7 @@ describe('MemberList', () => {
       }),
     );
 
-    await waitFor(() =>
-      expect(onToast).toHaveBeenCalledWith('Member has a balance', 'error'),
-    );
+    await waitFor(() => expect(onToast).toHaveBeenCalledWith(message, 'error'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
