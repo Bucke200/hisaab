@@ -376,14 +376,14 @@ Each test starts from an in-memory MongoDB, clears collections between tests, an
 
 ### Frontend tests (Vitest + React Testing Library)
 
-13 test files cover `lib/money.js` (including the same 1,000-case seeded `allocate` property test as the server), `api/client.js` (CSRF header, auth-exempt 401 paths including `/auth/logout` never invoking the unauthorized handler, error normalization), `MoneyInput` ("12.345" error linked with `aria-describedby`), `SplitEditor` (exact mode running total and submit only at ₹0; percentage mode "0.01% left" and preview at 100%), `ExpenseForm` (equal submit converted to paise, exact submit blocked until balanced, server field errors after stripping the `body.` prefix, category select/submit/edit hydration), `CategoryTotals` (category buckets and `Uncategorised`), `MemberList` (creator/non-zero/zero-net Remove states, confirm dialog, mutation, server error message toast), `GroupDetail` (CategoryTotals placement, Export CSV, member removal wiring), `RecordPaymentDialog` (prefilled suggestion, overpayment warning), `SettlementList`, `ProtectedRoute`, `AuthContext` (clears query cache on session expiry; no stale notice across login flows), and query hooks (query keys, invalidation, `Load more` not advancing past a failed page, `useRemoveMember`/`useExpenseTotals` keys and invalidations).
+13 test files cover `lib/money.js` (including the same 1,000-case seeded `allocate` property test as the server), `api/client.js` (request interceptor adds `X-Requested-With: hisaab` while preserving existing headers; auth-exempt 401 paths including `/auth/logout` never invoke the unauthorized handler while a protected path does; error normalization for missing responses → `NETWORK_ERROR`, absent/non-JSON payload fallback code and message, `details` forwarded), `MoneyInput` ("12.345" error linked with `aria-describedby`), `SplitEditor` (exact mode running total and submit only at ₹0; percentage mode "0.01% left" and preview at 100%), `ExpenseForm` (equal submit converted to paise, exact submit blocked until balanced, server field errors after stripping the `body.` prefix, category select/submit/edit hydration), `CategoryTotals` (category buckets and `Uncategorised`), `MemberList` (creator/non-zero/zero-net Remove states, confirm dialog, mutation, server error message toast), `GroupDetail` (CategoryTotals placement, Export CSV, member removal wiring), `RecordPaymentDialog` (prefilled suggestion, overpayment warning), `SettlementList`, `ProtectedRoute`, `AuthContext` (clears query cache on session expiry; no stale notice across login flows), and query hooks (query keys, invalidation, `Load more` not advancing past a failed page, `useRemoveMember`/`useExpenseTotals` keys and invalidations).
 
 ### Current test counts and coverage
 
 Latest local run (2026-12-16):
 
 - **Server:** 158 tests in 10 suites, all passing (5 unit suites, 5 integration suites). Line coverage from `jest --coverage`: **94.14%** overall, **100%** in `src/domain`, **98.08%** in `src/services` (also 100% lines in controllers, routes, validators and utils).
-- **Client:** 65 tests in 13 files, all passing.
+- **Client:** 72 tests in 13 files, all passing.
 
 Run them from the repo root:
 

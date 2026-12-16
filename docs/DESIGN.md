@@ -757,7 +757,7 @@ For 500s the handler logs the full error with method, path and a request id, but
 - An Axios response interceptor converts every failure into `{ status, code, message, details }`. Network failures become `code: 'NETWORK_ERROR'` with "Can't reach the server. Check your connection and try again."
 - Forms map `details[].path` back to fields and show the message under the field; other errors show in a banner above the submit button.
 - Queries show an inline error card with a Retry button (TanStack Query `refetch`).
-- A 401 from any route except `/auth/login`, `/auth/register` and `/auth/me` resets the auth state and sends the user to `/login` with a "Session expired" notice. Login and register show their own "Invalid email or password" message, and a 401 from `/auth/me` at startup just means the user is logged out.
+- A 401 from any route except `/auth/login`, `/auth/register`, `/auth/me` and `/auth/logout` resets the auth state and sends the user to `/login` with a "Session expired" notice. Login, register and logout show no session-expired notice, and a 401 from `/auth/me` at startup just means the user is logged out.
 - A top-level React error boundary catches render crashes and shows a "Reload" screen instead of a blank page.
 - Because the free Render service sleeps when idle, the first request can take a long time; the login page shows "Waking up the server…" if a request takes over 3 seconds, so slowness is not mistaken for failure.
 
