@@ -402,7 +402,7 @@ describe('DELETE /api/groups/:groupId/members/:userId', () => {
       .post(`/api/groups/${group._id}/expenses`)
       .send({
         description: 'Dinner',
-        amountPaise: 9000,
+        amountPaise: 30000,
         paidBy: id(chetan),
         splitType: 'equal',
         participants: [
@@ -415,12 +415,12 @@ describe('DELETE /api/groups/:groupId/members/:userId', () => {
 
     const settleA = await aaravAgent
       .post(`/api/groups/${group._id}/settlements`)
-      .send({ from: id(aarav), to: id(chetan), amountPaise: 3000 });
+      .send({ from: id(aarav), to: id(chetan), amountPaise: 10000 });
     expect(settleA.status).toBe(201);
 
     const settleB = await bhavyaAgent
       .post(`/api/groups/${group._id}/settlements`)
-      .send({ from: id(bhavya), to: id(chetan), amountPaise: 3000 });
+      .send({ from: id(bhavya), to: id(chetan), amountPaise: 10000 });
     expect(settleB.status).toBe(201);
 
     const before = await aaravAgent.get(`/api/groups/${group._id}/balances`);
@@ -454,13 +454,24 @@ describe('DELETE /api/groups/:groupId/members/:userId', () => {
     const after = await aaravAgent.get(`/api/groups/${group._id}/balances`);
     expect(after.status).toBe(200);
     expect(after.body.members).toEqual([
-      { user: { id: id(aarav), name: 'Aarav' }, netPaise: 3000 },
-      { user: { id: id(bhavya), name: 'Bhavya' }, netPaise: 3000 },
-      { user: { id: id(chetan), name: 'Chetan' }, netPaise: -6000 },
+      { user: { id: id(aarav), name: 'Aarav' }, netPaise: 10000 },
+      { user: { id: id(bhavya), name: 'Bhavya' }, netPaise: 10000 },
+      { user: { id: id(chetan), name: 'Chetan' }, netPaise: -20000 },
     ]);
     expect(
       after.body.members.reduce((sum, member) => sum + member.netPaise, 0),
     ).toBe(0);
+    expect(after.body.transfers).toHaveLength(2);
+    expect(
+      after.body.transfers.every((transfer) => transfer.from.id === id(chetan)),
+    ).toBe(true);
+    expect(
+      after.body.transfers.reduce(
+        (sum, transfer) => sum + transfer.amountPaise,
+        0,
+      ),
+    ).toBe(20000);
+    expect(after.body.settled).toBe(false);
 
     const fetched = await aaravAgent.get(`/api/groups/${group._id}`);
     expect(fetched.status).toBe(200);
