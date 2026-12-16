@@ -160,59 +160,43 @@ Open <http://localhost:5173>. Register a fresh account, or run `npm run seed` fi
 
 ## Screenshots
 
-Screenshots are planned from the manual end-to-end run on the deployed app and will be saved in `docs/screenshots/`. That folder currently holds only a `.gitkeep` placeholder; each section below is a placeholder to be filled after that run.
+These screenshots were captured from the deployed app at <https://hisaab-mocha.vercel.app/> using the seeded demo data (the "Goa trip" group and the four demo users).
 
 ### Login
 
-_To be added after the manual end-to-end run: `docs/screenshots/login.png`._
-
-<!-- fill: add docs/screenshots/login.png and replace this line with the image -->
+![Login page](docs/screenshots/login.png)
 
 ### My groups
 
-_To be added after the manual end-to-end run: `docs/screenshots/groups.png`._
-
-<!-- fill: add docs/screenshots/groups.png and replace this line with the image -->
+![My groups list with Goa trip](docs/screenshots/groups.png)
 
 ### Expense form — equal split
 
-_To be added after the manual end-to-end run: `docs/screenshots/expense-equal.png`._
-
-<!-- fill: add docs/screenshots/expense-equal.png and replace this line with the image -->
+![Expense form with equal split](docs/screenshots/expense-equal.png)
 
 ### Expense form — exact amounts
 
-_To be added after the manual end-to-end run: `docs/screenshots/expense-exact.png`._
-
-<!-- fill: add docs/screenshots/expense-exact.png and replace this line with the image -->
+![Expense form with exact amounts](docs/screenshots/expense-exact.png)
 
 ### Expense form — percentage split
 
-_To be added after the manual end-to-end run: `docs/screenshots/expense-percentage.png`._
-
-<!-- fill: add docs/screenshots/expense-percentage.png and replace this line with the image -->
+![Expense form with percentage split](docs/screenshots/expense-percentage.png)
 
 ### Balances with suggested transfers
 
-_To be added after the manual end-to-end run: `docs/screenshots/balances.png`._
-
-<!-- fill: add docs/screenshots/balances.png and replace this line with the image -->
+![Balances with suggested transfers](docs/screenshots/balances.png)
 
 ### Settled state
 
-_To be added after the manual end-to-end run: `docs/screenshots/settled.png`._
-
-<!-- fill: add docs/screenshots/settled.png and replace this line with the image -->
+![Settled state with everyone settled up](docs/screenshots/settled.png)
 
 ### Validation error
 
-_To be added after the manual end-to-end run: `docs/screenshots/validation-error.png`._
-
-<!-- fill: add docs/screenshots/validation-error.png and replace this line with the image -->
+![Validation error on the expense form](docs/screenshots/validation-error.png)
 
 ## AI development experience
 
-The design doc was the contract: `docs/DESIGN.md` froze the API specification, data model and error codes before any code was written, and `AGENTS.md` held the shared conventions (ES modules, naming, error shape, integer paise, test layout, file ownership). **OpenCode agents wrote most of the first draft of the code under my direction.** So far I have set up the repo, written the design doc and agent prompts, reviewed and merged every branch, and fixed follow-up issues. Still pending (and marked as placeholders in this README): the manual end-to-end run, screenshots and the demo GIF, and the Code0 activities.
+The design doc was the contract: `docs/DESIGN.md` froze the API specification, data model and error codes before any code was written, and `AGENTS.md` held the shared conventions (ES modules, naming, error shape, integer paise, test layout, file ownership). **OpenCode agents wrote most of the first draft of the code under my direction.** So far I have set up the repo, written the design doc and agent prompts, reviewed and merged every branch, and fixed follow-up issues. The screenshots were captured from the live app and are embedded below; still pending (and marked as placeholders in this README): the 20-second demo GIF (`docs/screenshots/demo.gif`) and the Code0 activities.
 
 **Workflow.** OpenCode orchestration ran in phases, with a lead session using discovery/planner/coder/reviewer subagents:
 
@@ -413,7 +397,7 @@ Run on the live app: <https://hisaab-mocha.vercel.app/>; Render API <https://his
 7. Log out; open a group URL directly; confirm redirect to login and back after login.
 8. Log out (or use a fresh window), wait for the Render service to sleep, reload the login page, and confirm the "Waking up the server…" message appears before login completes.
 
-Screenshots for the README will come from this run.
+The screenshots in this README were captured on the live app with the seeded demo data; this script can be re-run after any deploy and the screenshots refreshed if the UI changes.
 
 ### Bug log
 
