@@ -66,3 +66,5 @@ guard and ran the test. It failed as expected at member removal:
 passed. The complete groups integration suite passed (22 tests), and ESLint
 passed for the updated test file. The temporary guard change was restored and
 is not part of the final diff.
+
+Screenshot: activity-3.png.
