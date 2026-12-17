@@ -4,6 +4,7 @@ import { allocate, byId } from '../../src/domain/allocate.js';
 const A = '665f1c2e8b3e4a0012ab3401';
 const B = '665f1c2e8b3e4a0012ab3402';
 const C = '665f1c2e8b3e4a0012ab3403';
+const D = '665f1c2e8b3e4a0012ab3404';
 
 const mulberry32 = (seed) => {
   let state = seed >>> 0;
@@ -25,6 +26,45 @@ describe('byId', () => {
 });
 
 describe('allocate', () => {
+  test('handles a single participant and returns the whole zero or positive total', () => {
+    expect(allocate(0, [{ userId: A, weight: 10000 }])).toEqual([
+      { userId: A, amountPaise: 0 },
+    ]);
+    expect(allocate(123456, [{ userId: A, weight: 10000 }])).toEqual([
+      { userId: A, amountPaise: 123456 },
+    ]);
+  });
+
+  test('distributes two leftover paise to the highest remainders regardless of input order', () => {
+    const parts = [
+      { userId: D, weight: 4 },
+      { userId: B, weight: 2 },
+      { userId: A, weight: 1 },
+      { userId: C, weight: 3 },
+    ];
+
+    expect(allocate(7, parts)).toEqual([
+      { userId: D, amountPaise: 3 },
+      { userId: B, amountPaise: 1 },
+      { userId: A, amountPaise: 1 },
+      { userId: C, amountPaise: 2 },
+    ]);
+  });
+
+  test('breaks duplicate-weight remainder ties by ascending user id', () => {
+    expect(
+      allocate(10, [
+        { userId: C, weight: 3 },
+        { userId: B, weight: 3 },
+        { userId: A, weight: 3 },
+      ]),
+    ).toEqual([
+      { userId: C, amountPaise: 3 },
+      { userId: B, amountPaise: 3 },
+      { userId: A, amountPaise: 4 },
+    ]);
+  });
+
   test('splits ₹100 equally among A, B and C (A2 worked example)', () => {
     const result = allocate(10000, [
       { userId: A, weight: 1 },

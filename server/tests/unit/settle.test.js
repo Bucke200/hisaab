@@ -24,6 +24,48 @@ const mulberry32 = (seed) => {
 };
 
 describe('simplifyDebts', () => {
+  test('settles equal multi-debtor amounts with debtor user-id tie-breaking', () => {
+    expect(
+      simplifyDebts([
+        { userId: C, net: -100 },
+        { userId: A, net: 200 },
+        { userId: B, net: -100 },
+      ]),
+    ).toEqual([
+      { from: B, to: A, amountPaise: 100 },
+      { from: C, to: A, amountPaise: 100 },
+    ]);
+  });
+
+  test('settles equal creditors and equal debtors in deterministic paired order', () => {
+    expect(
+      simplifyDebts([
+        { userId: D, net: -100 },
+        { userId: B, net: 100 },
+        { userId: C, net: -100 },
+        { userId: A, net: 100 },
+      ]),
+    ).toEqual([
+      { from: C, to: A, amountPaise: 100 },
+      { from: D, to: B, amountPaise: 100 },
+    ]);
+  });
+
+  test('uses multiple negative nets against one creditor when amounts are equal', () => {
+    expect(
+      simplifyDebts([
+        { userId: C, net: -50 },
+        { userId: A, net: 150 },
+        { userId: B, net: -50 },
+        { userId: D, net: -50 },
+      ]),
+    ).toEqual([
+      { from: B, to: A, amountPaise: 50 },
+      { from: C, to: A, amountPaise: 50 },
+      { from: D, to: A, amountPaise: 50 },
+    ]);
+  });
+
   test('settles the Goa trip in the three A5 transfers, in order', () => {
     const transfers = simplifyDebts([
       { userId: A, net: 80000 },
