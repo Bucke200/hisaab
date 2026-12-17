@@ -72,7 +72,7 @@ function findGroupWithAddedMember(groupId, userId) {
       [`members.${MAX_MEMBERS - 1}`]: mongoose.trusted({ $exists: false }),
     },
     { $push: { members: userId } },
-    { new: true, runValidators: true },
+    { returnDocument: 'after', runValidators: true },
   ).populate(GROUP_POPULATE);
 }
 
