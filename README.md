@@ -29,9 +29,7 @@ Stretch items F11–F13 are also implemented:
 - **F12 — Remove a member:** remove a member whose net balance is exactly zero (otherwise 422 `MEMBER_HAS_BALANCE`) and who has no expenses or settlements in the group (otherwise 422 `MEMBER_HAS_HISTORY`); the group creator can never be removed (422 `CANNOT_REMOVE_CREATOR`).
 - **F13 — CSV export:** export all of a group's expenses as CSV with columns `id,date,description,category,amountPaise,amountRupees,paidBy,splitType,splits,createdBy,updatedBy` (RFC 4180 escaping, no pagination cap; text cells starting with `=`, `+`, `-`, `@`, tab or CR are prefixed with `'` to neutralise spreadsheet formulas).
 
-_20-second GIF (`docs/screenshots/demo.gif`): add expense → balances → record payment — still to be recorded._
-
-<!-- fill: record docs/screenshots/demo.gif and embed it here with ![Demo](docs/screenshots/demo.gif) -->
+![Demo: add an expense, see updated balances and suggested payments](docs/screenshots/demo.gif)
 
 ## Tech stack
 
@@ -196,7 +194,7 @@ These screenshots were captured from the deployed app at <https://hisaab-mocha.v
 
 ## AI development experience
 
-The design doc was the contract: `docs/DESIGN.md` froze the API specification, data model and error codes before any code was written, and `AGENTS.md` held the shared conventions (ES modules, naming, error shape, integer paise, test layout, file ownership). **OpenCode agents wrote most of the first draft of the code under my direction.** I set up the repo, wrote the design doc and agent prompts, reviewed and merged every branch, and fixed follow-up issues. The screenshots were captured from the live app and are embedded above; only the 20-second demo GIF (`docs/screenshots/demo.gif`) is still pending until it is recorded, and all five Code0 activities are documented in `docs/code0/`.
+The design doc was the contract: `docs/DESIGN.md` froze the API specification, data model and error codes before any code was written, and `AGENTS.md` held the shared conventions (ES modules, naming, error shape, integer paise, test layout, file ownership). **OpenCode agents wrote most of the first draft of the code under my direction.** I set up the repo, wrote the design doc and agent prompts, reviewed and merged every branch, and fixed follow-up issues. The screenshots and the 20-second demo GIF (`docs/screenshots/demo.gif`) were captured from the live app and are embedded above, and all five Code0 activities are documented in `docs/code0/`.
 
 **Workflow.** OpenCode orchestration ran in phases, with a lead session using discovery/planner/coder/reviewer subagents:
 
