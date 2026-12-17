@@ -92,10 +92,19 @@ export default function RecordPaymentDialog({
     parsedAmount !== null &&
     parsedAmount > owesPaise,
   );
-  const excessPaise = overpaying ? parsedAmount - owesPaise : 0;
-  const warningText = overpaying
-    ? `${formatPaise(excessPaise)} more than ${fromMember.name} owes; ${fromMember.name}'s balance will flip to owed.`
-    : '';
+  const newNetPaise = fromMember
+    ? fromMember.netPaise + (parsedAmount ?? 0)
+    : 0;
+  let warningText = '';
+  if (overpaying) {
+    if (fromMember.netPaise < 0 && newNetPaise > 0) {
+      warningText = `${formatPaise(newNetPaise)} more than ${fromMember.name} owes; ${fromMember.name}'s balance will flip to owed.`;
+    } else if (fromMember.netPaise === 0) {
+      warningText = `${fromMember.name} doesn't owe anything; this payment will make ${fromMember.name} owed ${formatPaise(newNetPaise)}.`;
+    } else {
+      warningText = `${fromMember.name} is already owed ${formatPaise(fromMember.netPaise)}; this payment increases what ${fromMember.name} is owed to ${formatPaise(newNetPaise)}.`;
+    }
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -147,13 +156,21 @@ export default function RecordPaymentDialog({
   const submitDisabled = submitting || (overpaying && !overpayConfirmed);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 py-6">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 px-4 py-6">
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="record-payment-title"
-        className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl"
+        aria-describedby={
+          [
+            overpaying ? 'record-payment-warning' : null,
+            formError ? 'record-payment-error' : null,
+          ]
+            .filter(Boolean)
+            .join(' ') || undefined
+        }
+        className="my-auto max-h-[calc(100vh-3rem)] w-full max-w-md overflow-y-auto rounded-xl border border-slate-200 bg-white p-6 shadow-xl"
       >
         <h2
           id="record-payment-title"
@@ -263,7 +280,9 @@ export default function RecordPaymentDialog({
 
           {overpaying && (
             <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              <p role="alert">{warningText}</p>
+              <p id="record-payment-warning" role="alert">
+                {warningText}
+              </p>
               <label className="mt-2 flex items-start gap-2">
                 <input
                   type="checkbox"
@@ -315,6 +334,7 @@ export default function RecordPaymentDialog({
 
           {formError && (
             <div
+              id="record-payment-error"
               role="alert"
               className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
             >

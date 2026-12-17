@@ -109,6 +109,10 @@ describe('RecordPaymentDialog', () => {
         "₹100.00 more than Diya owes; Diya's balance will flip to owed.",
       ),
     ).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toHaveAttribute(
+      'aria-describedby',
+      'record-payment-warning',
+    );
     expect(submit).toBeDisabled();
 
     const confirm = screen.getByLabelText(/Confirm overpayment/);
@@ -127,6 +131,61 @@ describe('RecordPaymentDialog', () => {
       }),
     );
     expect(onRecorded).toHaveBeenCalledWith({ id: 's1' });
+  });
+
+  it('describes an overpayment by a creditor accurately without claiming a flip', async () => {
+    const user = userEvent.setup();
+    const { onRecorded } = renderDialog({
+      suggestion: {
+        from: { id: 'a', name: 'Aarav' },
+        to: { id: 'd', name: 'Diya' },
+        amountPaise: 10000,
+      },
+    });
+
+    expect(
+      screen.getByText(
+        'Aarav is already owed ₹800.00; this payment increases what Aarav is owed to ₹900.00.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/flip to owed/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/more than Aarav owes/)).not.toBeInTheDocument();
+
+    const submit = screen.getByRole('button', { name: 'Record payment' });
+    expect(submit).toBeDisabled();
+    await user.click(screen.getByLabelText(/Confirm overpayment/));
+    await user.click(submit);
+    await waitFor(() =>
+      expect(mocks.mutateAsync).toHaveBeenCalledWith({
+        from: 'a',
+        to: 'd',
+        amountPaise: 10000,
+      }),
+    );
+    expect(onRecorded).toHaveBeenCalledWith({ id: 's1' });
+  });
+
+  it('describes an overpayment by a member with zero balance accurately', () => {
+    renderDialog({
+      suggestion: {
+        from: { id: 'z', name: 'Zoya' },
+        to: { id: 'd', name: 'Diya' },
+        amountPaise: 5000,
+      },
+      members: [...MEMBERS, { user: { id: 'z', name: 'Zoya' }, netPaise: 0 }],
+    });
+
+    expect(
+      screen.getByText(
+        "Zoya doesn't owe anything; this payment will make Zoya owed ₹50.00.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/flip to owed/)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Record payment' }),
+    ).toBeDisabled();
+    expect(screen.getByLabelText('From')).toHaveValue('z');
+    expect(screen.getByLabelText('To')).toHaveValue('d');
   });
 
   it('traps focus inside the dialog, wraps Tab, and restores focus on close', async () => {

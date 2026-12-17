@@ -106,6 +106,7 @@ function BalancesTab({ groupId, showToast }) {
 
   const balances = balancesQuery.data;
   const settlements = settlementsQuery.items;
+  const balancesError = balancesQuery.isError && !balances;
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
@@ -120,13 +121,13 @@ function BalancesTab({ groupId, showToast }) {
           {balancesQuery.isPending && (
             <ListSkeleton label="Loading balances" rows={4} />
           )}
-          {!balancesQuery.isPending && balancesQuery.isError && (
+          {!balancesQuery.isPending && balancesError && (
             <ErrorCard
               error={balancesQuery.error}
               onRetry={balancesQuery.refetch}
             />
           )}
-          {!balancesQuery.isPending && !balancesQuery.isError && (
+          {!balancesQuery.isPending && !balancesError && (
             <BalanceList members={balances?.members ?? []} />
           )}
         </div>
@@ -144,12 +145,12 @@ function BalancesTab({ groupId, showToast }) {
             {balancesQuery.isPending && (
               <ListSkeleton label="Loading suggested payments" rows={2} />
             )}
-            {!balancesQuery.isPending && balancesQuery.isError && (
+            {!balancesQuery.isPending && balancesError && (
               <p className="text-sm text-slate-500">
                 Suggested payments appear once balances load.
               </p>
             )}
-            {!balancesQuery.isPending && !balancesQuery.isError && (
+            {!balancesQuery.isPending && !balancesError && (
               <SettleUpList
                 transfers={balances?.transfers ?? []}
                 onRecordPayment={setPaymentSuggestion}
@@ -246,7 +247,7 @@ function MembersTab({
             currentUserId={currentUserId}
             nets={nets}
             balancesPending={balancesQuery.isPending}
-            balancesError={balancesQuery.isError}
+            balancesError={balancesQuery.isError && !balancesQuery.data}
             removeMember={removeMember}
             onToast={showToast}
             onSelfRemoved={() => navigate('/')}
@@ -308,7 +309,8 @@ export default function GroupDetail() {
     );
   }
 
-  if (groupQuery.isError) {
+  const group = groupQuery.data;
+  if (groupQuery.isError && !group) {
     return (
       <section className="space-y-4">
         <Link
@@ -321,9 +323,9 @@ export default function GroupDetail() {
       </section>
     );
   }
+  if (!group) return null;
 
-  const group = groupQuery.data;
-  const members = Array.isArray(group?.members) ? group.members : [];
+  const members = Array.isArray(group.members) ? group.members : [];
 
   return (
     <section>

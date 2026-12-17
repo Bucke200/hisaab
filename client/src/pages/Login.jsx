@@ -8,22 +8,12 @@ import {
 } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
 import Spinner from '../components/Spinner.jsx';
+import { safeNext } from '../lib/safeNext.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const INPUT_CLASSES =
   'mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 aria-[invalid=true]:border-red-500';
-
-function safeNext(rawNext) {
-  if (
-    typeof rawNext === 'string' &&
-    rawNext.startsWith('/') &&
-    !rawNext.startsWith('//')
-  ) {
-    return rawNext;
-  }
-  return '/';
-}
 
 function fieldErrorsFrom(error) {
   const errors = {};

@@ -31,6 +31,7 @@ export default function Groups() {
   const dismissToast = useCallback(() => setToast(null), []);
 
   const groups = groupsQuery.data ?? [];
+  const groupsError = groupsQuery.isError && !groupsQuery.data;
 
   return (
     <section>
@@ -49,7 +50,7 @@ export default function Groups() {
 
       {groupsQuery.isPending && <GroupsSkeleton />}
 
-      {!groupsQuery.isPending && groupsQuery.isError && (
+      {!groupsQuery.isPending && groupsError && (
         <ErrorCard
           error={groupsQuery.error}
           onRetry={groupsQuery.refetch}
@@ -57,25 +58,23 @@ export default function Groups() {
         />
       )}
 
-      {!groupsQuery.isPending &&
-        !groupsQuery.isError &&
-        groups.length === 0 && (
-          <EmptyState
-            className="mt-4"
-            description="No groups yet. Create one for your next trip."
-            action={
-              <button
-                type="button"
-                onClick={() => setCreateOpen(true)}
-                className={PRIMARY_BUTTON_CLASSES}
-              >
-                Create group
-              </button>
-            }
-          />
-        )}
+      {!groupsQuery.isPending && !groupsError && groups.length === 0 && (
+        <EmptyState
+          className="mt-4"
+          description="No groups yet. Create one for your next trip."
+          action={
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className={PRIMARY_BUTTON_CLASSES}
+            >
+              Create group
+            </button>
+          }
+        />
+      )}
 
-      {!groupsQuery.isPending && !groupsQuery.isError && groups.length > 0 && (
+      {!groupsQuery.isPending && !groupsError && groups.length > 0 && (
         <ul className="mt-4 grid gap-3 sm:grid-cols-2">
           {groups.map((group) => (
             <li key={group.id}>

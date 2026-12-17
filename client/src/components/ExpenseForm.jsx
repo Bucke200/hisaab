@@ -523,7 +523,14 @@ export default function ExpenseForm({
       <div className="flex flex-wrap items-center justify-end gap-3">
         <Link
           to={cancelTo}
-          className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500"
+          aria-disabled={submitting || undefined}
+          tabIndex={submitting ? -1 : undefined}
+          onClick={(event) => {
+            if (submitting) event.preventDefault();
+          }}
+          className={`rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500 ${
+            submitting ? 'cursor-not-allowed opacity-60' : 'hover:bg-slate-50'
+          }`}
         >
           Cancel
         </Link>

@@ -10,7 +10,6 @@ const dateFormatter = new Intl.DateTimeFormat('en-IN', {
   day: 'numeric',
   month: 'short',
   year: 'numeric',
-  timeZone: 'UTC',
 });
 
 function formatDate(iso) {
@@ -42,11 +41,15 @@ export default function SettlementList({
     return <EmptyState description="No payments recorded yet." />;
   }
 
-  const sorted = [...settlements].sort(
-    (a, b) =>
-      String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')) ||
-      String(b.id ?? '').localeCompare(String(a.id ?? '')),
-  );
+  const sorted = [...settlements].sort((a, b) => {
+    const createdAtA = String(a.createdAt ?? '');
+    const createdAtB = String(b.createdAt ?? '');
+    if (createdAtA !== createdAtB) return createdAtA < createdAtB ? 1 : -1;
+    const idA = String(a.id ?? '');
+    const idB = String(b.id ?? '');
+    if (idA === idB) return 0;
+    return idA < idB ? 1 : -1;
+  });
 
   async function handleConfirmDelete() {
     if (!pendingDelete) return;

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
 import ErrorCard from '../components/ErrorCard.jsx';
@@ -18,13 +19,25 @@ export default function ExpenseFormPage({ mode }) {
   const expenseQuery = useExpense(mode === 'edit' ? expenseId : undefined);
   const createExpense = useCreateExpense(groupId);
   const updateExpense = useUpdateExpense(groupId);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const group = groupQuery.data;
   const expense = mode === 'edit' ? expenseQuery.data : null;
   const loading =
     groupQuery.isPending || (mode === 'edit' && expenseQuery.isPending);
-  const queryError =
-    groupQuery.error ?? (mode === 'edit' ? expenseQuery.error : null);
+  const groupError = groupQuery.isError && !group ? groupQuery.error : null;
+  const expenseError =
+    mode === 'edit' && expenseQuery.isError && !expense
+      ? expenseQuery.error
+      : null;
+  const fatalError = groupError ?? expenseError;
 
   function retry() {
     if (groupQuery.isError) groupQuery.refetch();
@@ -39,7 +52,7 @@ export default function ExpenseFormPage({ mode }) {
     );
   }
 
-  if (queryError) {
+  if (fatalError) {
     return (
       <section className="space-y-4">
         <Link
@@ -48,7 +61,7 @@ export default function ExpenseFormPage({ mode }) {
         >
           ← Back to group
         </Link>
-        <ErrorCard error={queryError} onRetry={retry} />
+        <ErrorCard error={fatalError} onRetry={retry} />
       </section>
     );
   }
@@ -59,6 +72,7 @@ export default function ExpenseFormPage({ mode }) {
     } else {
       await createExpense.mutateAsync(input);
     }
+    if (!mountedRef.current) return;
     navigate(`/groups/${groupId}`, {
       state: { toast: mode === 'edit' ? 'Expense updated' : 'Expense added' },
     });

@@ -66,8 +66,18 @@ export function useFocusTrap(active, containerRef) {
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      if (previouslyFocused?.isConnected) {
+      if (
+        previouslyFocused?.isConnected &&
+        previouslyFocused !== document.body
+      ) {
         previouslyFocused.focus();
+        return;
+      }
+      const fallback =
+        document.querySelector('[data-focus-fallback]') ??
+        document.querySelector('main');
+      if (fallback instanceof HTMLElement) {
+        fallback.focus();
       }
     };
   }, [active, containerRef]);

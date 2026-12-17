@@ -52,6 +52,35 @@ describe('SettlementList', () => {
     expect(items[1]).toHaveTextContent('Chetan paid Bhavya');
     expect(items[1]).toHaveTextContent('₹200.00');
     expect(items[1]).toHaveTextContent('UPI');
+    const localDate = new Intl.DateTimeFormat('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }).format(new Date(SETTLEMENTS[1].createdAt));
+    expect(items[0]).toHaveTextContent(localDate);
+  });
+
+  it('orders ties by id with plain string comparison', () => {
+    const sameInstant = [
+      {
+        id: 's2',
+        from: { id: 'a', name: 'Aarav' },
+        to: { id: 'b', name: 'Bhavya' },
+        amountPaise: 1000,
+        createdAt: '2026-12-10T10:00:00.000Z',
+      },
+      {
+        id: 's1',
+        from: { id: 'c', name: 'Chetan' },
+        to: { id: 'd', name: 'Diya' },
+        amountPaise: 2000,
+        createdAt: '2026-12-10T10:00:00.000Z',
+      },
+    ];
+    render(<SettlementList groupId="g1" settlements={sameInstant} />);
+    const items = screen.getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Aarav paid Bhavya');
+    expect(items[1]).toHaveTextContent('Chetan paid Diya');
   });
 
   it('asks for confirmation before deleting a payment', async () => {
