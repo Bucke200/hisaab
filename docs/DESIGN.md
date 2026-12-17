@@ -87,7 +87,7 @@ flowchart TB
     subgraph API["Express API on Render"]
         MW["<b>Middleware</b><br/>helmet, cookie + body parsing<br/>rate limit, CSRF check<br/>requireAuth (cookie), validate<br/>loadGroupForMember"]
         Ctrl["<b>Controller</b><br/>reads req.valid, calls one service<br/>sends status and JSON"]
-        Svc["<b>Service</b><br/>business rules: membership<br/>ownership, exact-sum check"]
+        Svc["<b>Service</b><br/>business rules: membership<br/>split rules, exact-sum check"]
         Domain["<b>Domain (pure functions)</b><br/>money, allocate, balances, settle"]
         Models["<b>Mongoose models</b><br/>User, Group, Expense, Settlement"]
         Err["<b>Error handler</b><br/>any thrown error becomes<br/>one JSON error shape"]
@@ -113,18 +113,18 @@ A request leaves the React app through Axios, passes the middleware checks, and 
 
 | Layer | Choice | Why |
 | --- | --- | --- |
-| Runtime | Node.js 20 LTS, ES modules | Required stack; native `import` syntax matches the frontend |
+| Runtime | Node.js 20 LTS (≥ 20.19 for Mongoose 9), ES modules | Required stack; native `import` syntax matches the frontend |
 | HTTP | Express 5 | Rejected promises in async handlers go to the error middleware automatically, so no try/catch wrapper in every controller |
-| Database | MongoDB Atlas M0 + Mongoose 8 | Required stack; schemas, validation and `ref` population |
-| Validation | zod | One schema gives both parsing and typed errors; same library usable on the client |
+| Database | MongoDB Atlas M0 + Mongoose 9 | Required stack; schemas, validation and `ref` population |
+| Validation | zod 4 | One schema gives both parsing and typed errors; same library usable on the client |
 | Auth | jsonwebtoken (HS256) + bcryptjs | Stateless tokens; bcryptjs is pure JS so no native build issues on Render |
 | Security middleware | helmet, cookie-parser, express-rate-limit | Safe headers, reading the session cookie, brute-force limit on auth |
 | Logging | morgan (dev) / JSON lines (prod) | Request logs without extra infrastructure |
-| Frontend | React 18 + Vite + React Router 6 | Fast dev server, simple static build for Vercel |
+| Frontend | React 18 + Vite + React Router 7 | Fast dev server, simple static build for Vercel |
 | Server state | TanStack Query 5 | Caching, loading and error states, and refetch after mutations without hand-written effects |
 | HTTP client | Axios | Interceptors to add the CSRF header and normalise errors |
 | Styling | Tailwind CSS | Consistent spacing and colours with no custom CSS files |
-| Tests | Jest + Supertest + mongodb-memory-server; Vitest + React Testing Library | API tests against a real in-memory Mongo; component tests in the Vite toolchain |
+| Tests | Jest + Supertest + mongodb-memory-server 12; Vitest 4 + React Testing Library | API tests against a real in-memory Mongo; component tests in the Vite toolchain |
 | Quality | ESLint + Prettier, GitHub Actions CI | Lint and tests on every push |
 
 ### Backend layering
@@ -132,9 +132,9 @@ A request leaves the React app through Axios, passes the middleware checks, and 
 Each request passes through the same layers, and each layer has one job:
 
 1. **Route** maps method + path to a middleware chain. No logic.
-2. **Middleware:** `requireAuth` verifies the JWT and sets `req.userId`; `validate(schema)` parses body, params and query with zod and replaces them with the parsed values; `loadGroupForMember` fetches the group and returns 404 if the user is not a member.
+2. **Middleware:** `requireAuth` verifies the JWT and sets `req.userId`; `validate(schema)` parses body, params and query with zod and stores the parsed input on `req.valid`; `loadGroupForMember` fetches the group and returns 404 if the user is not a member.
 3. **Controller** reads the validated request, calls one service function, and sends the status code and JSON. No database calls.
-4. **Service** holds the business rules (who may edit, membership checks for split users) and calls models and pure domain functions.
+4. **Service** holds the business rules (payer/participant membership, exact-split sum, member add/remove rules) and calls models and pure domain functions.
 5. **Domain** modules (`money`, `allocate`, `balances`, `settle`) are pure functions with no I/O. They hold all the arithmetic, so they are tested in isolation.
 6. **Model** is the Mongoose schema and indexes.
 7. **Error middleware** turns any thrown error into the standard error response.
@@ -142,13 +142,13 @@ Each request passes through the same layers, and each layer has one job:
 ### Request lifecycle: adding an expense
 
 1. React form submits; Axios sends `POST /api/groups/:groupId/expenses` to its own origin with `X-Requested-With: hisaab`, and the browser attaches the `hisaab_token` cookie. In production a Vercel rewrite forwards `/api/*` to Render.
-2. helmet, cookie-parser, the JSON body parser (limit 10 kb) and `requireCsrfHeader` run; a POST, PATCH or DELETE without the header stops here with 403.
+2. `Cache-Control: no-store` is set on `/api` responses; helmet, cookie-parser, the JSON body parser (limit 10 kb; a JSON body with a non-UTF-8 charset stops here with 415 `UNSUPPORTED_MEDIA_TYPE`) and `requireCsrfHeader` run; a POST, PATCH or DELETE without the header stops here with 403.
 3. `requireAuth` verifies the token; an invalid or expired token stops here with 401.
 4. `validate` checks `groupId` is a 24-hex ObjectId and the body matches `createExpenseSchema`; failure stops here with 400.
 5. `loadGroupForMember` loads the group; non-member stops here with 404.
-6. Controller calls `expenseService.create(group, userId, body)`.
+6. Controller calls `expenseService.createExpense(group, userId, body)`.
 7. Service checks payer and participants are members (422 if not), converts the split input into paise shares with `allocate` or the exact-split check, and saves one Expense document.
-8. Controller returns 201 with the saved expense. TanStack Query invalidates the expenses and balances queries, so both refetch.
+8. Controller returns 201 with the saved expense. TanStack Query invalidates the expenses, expense-totals, balances and groups queries, so they refetch.
 
 ### Repository structure
 
@@ -183,11 +183,11 @@ hisaab/
 │  │  ├─ api/                # client.js, auth.js (shell); groups, expenses, balances,
 │  │  │                      #   settlements (features)
 │  │  ├─ auth/               # AuthContext, ProtectedRoute
-│  │  ├─ hooks/              # useGroups, useExpenses, useBalances, useSettlements
+│  │  ├─ hooks/              # useGroups, useExpenses, useBalances, useSettlements, useFocusTrap
 │  │  ├─ pages/              # Login, Register (shell); Groups, GroupDetail,
 │  │  │                      #   ExpenseFormPage (placeholders filled by features); NotFound
-│  │  ├─ components/         # ExpenseForm, SplitEditor, BalanceList, SettleUpList, SettlementList, ...
-│  │  └─ lib/                # money.js (format, parse, preview allocate)
+│  │  ├─ components/         # ExpenseForm, SplitEditor, BalanceList, SettleUpList, SettlementList, CategoryTotals, MemberList, dialogs, ...
+│  │  └─ lib/                # money.js (format, parse, preview allocate), safeNext.js, queryRetry.js
 │  ├─ vite.config.js         # dev proxy /api -> http://localhost:5000
 │  ├─ vercel.json            # /api rewrite to Render + SPA fallback
 │  └─ .env.example
@@ -207,7 +207,7 @@ hisaab/
 
 ## Data model
 
-Four collections hold everything, and every write touches exactly one document, so each write is atomic in MongoDB without multi-document transactions. Balances are never stored; they are derived from expenses and settlements on every read (see Core algorithms).
+Four collections hold everything, and each write touches exactly one document, so each individual write is atomic in MongoDB without multi-document transactions. Checks that read other collections first (member removal) are not transactional (see Known limitations). Balances are never stored; they are derived from expenses and settlements on every read (see Core algorithms).
 
 ### User
 
@@ -372,8 +372,8 @@ A "shares" split (for example 2 : 1 : 1) is the same call with weights 2, 1, 1, 
 
 The client sends each participant's amount in paise. The service checks, in order:
 
-1. Every participant appears once and is a group member (422 `INVALID_PARTICIPANT` otherwise).
-2. Every amount is an integer ≥ 1 paisa; a person owing 0 should simply not be a participant (400 from zod).
+1. Every participant is a group member (422 `INVALID_PARTICIPANT` otherwise); duplicate participants are rejected earlier by zod (400 `VALIDATION_ERROR`).
+2. Every amount is an integer from 1 paisa to ₹1 crore (1,000,000,000 paise); a person owing 0 should simply not be a participant (400 from zod).
 3. The amounts add up to the total exactly (422 `SPLIT_SUM_MISMATCH` otherwise, with both sums in `details`).
 
 **Passing example:** total ₹1,500 = 150,000 paise; A 70,000 + B 50,000 = 120,000; 120,000 + C 30,000 = 150,000 ✓.
@@ -496,7 +496,7 @@ Users prove who they are with a signed JWT in an httpOnly cookie that page scrip
 
 ### Registration
 
-1. zod checks name (1–50), email (valid, lowercased), password (8–72 chars; bcrypt ignores bytes past 72, so longer passwords are rejected rather than silently truncated).
+1. zod checks name (1–50), email (valid, lowercased, at most 254 characters), password (at least 8 characters and at most 72 UTF-8 bytes; bcrypt ignores bytes past 72, so longer or multibyte-over-limit passwords are rejected rather than silently truncated).
 2. Hash with bcryptjs at cost factor 10 (2¹⁰ = 1,024 key-expansion rounds; about 100 ms on a free-tier CPU, which slows guessing without slowing users).
 3. Insert the user. A duplicate email fails on the unique index with Mongo error 11000, which the error handler maps to 409 `EMAIL_TAKEN`. This handles two simultaneous sign-ups correctly, which a "check then insert" would not.
 4. Sign a token, set it as the session cookie (see Session cookie and CSRF), and return `{ user }` with 201, so the user is logged in straight away.
@@ -510,7 +510,7 @@ Users prove who they are with a signed JWT in an httpOnly cookie that page scrip
 
 ### Token
 
-- Algorithm HS256; secret `JWT_SECRET` of at least 32 random bytes, read from the environment and checked at startup (the server refuses to boot without it).
+- Algorithm HS256; secret `JWT_SECRET` of at least 32 bytes (UTF-8 byte length; 64 hex chars recommended), read from the environment and checked at startup (the server refuses to boot without it). `JWT_EXPIRES_IN` must match `^\d+(ms|s|m|h|d)$` and defaults to `7d`.
 - Payload `{ sub: userId }` only; no email or name, so a token never carries stale profile data.
 - Expiry `JWT_EXPIRES_IN`, default `7d`. No refresh tokens in this version.
 - `jwt.verify` is called with `algorithms: ['HS256']` pinned, so a token claiming `alg: none` or another algorithm is rejected.
@@ -528,15 +528,18 @@ Users prove who they are with a signed JWT in an httpOnly cookie that page scrip
 | Read a group, its expenses, balances, settlements | Any member | 404 `GROUP_NOT_FOUND` |
 | Add a member | Any member | 404 if not a member; 404 `USER_NOT_FOUND` if the email has no account; 409 `ALREADY_MEMBER`; 422 `GROUP_FULL` at 50 members |
 | Create an expense or settlement | Any member; payer and participants must be members | 422 `INVALID_PARTICIPANT` |
-| Edit or delete an expense or a settlement | Any member | 404 `GROUP_NOT_FOUND` for non-members |
+| Edit or delete an expense | Any member of the expense's group | Unknown expense id: 404 `EXPENSE_NOT_FOUND`; non-member: 404 `GROUP_NOT_FOUND` |
+| Delete a settlement | Any member of the settlement's group | Unknown settlement id: 404 `SETTLEMENT_NOT_FOUND`; non-member: 404 `GROUP_NOT_FOUND` |
+| Remove a member | Any member, including self-removal when allowed | 404 `MEMBER_NOT_FOUND`; 422 `CANNOT_REMOVE_CREATOR`, `MEMBER_HAS_BALANCE`, `MEMBER_HAS_HISTORY` |
 
 Non-members get **404, not 403**, for group routes. A 403 would confirm that a group with that id exists; 404 reveals nothing.
 
-`loadGroupForMember` runs one query, `Group.findOne({ _id: groupId, members: req.userId })`, so the existence check and the membership check are a single indexed lookup. For routes addressed by expense id (`PATCH /expenses/:id`), the service loads the expense, then runs the same membership query on `expense.group`, and on an edit sets `updatedBy` to the caller.
+`loadGroupForMember` runs one query, `Group.findOne({ _id: groupId, members: req.userId })`, so the existence check and the membership check are a single indexed lookup. For routes addressed by expense id (`GET`, `PATCH` and `DELETE /expenses/:id`), the service loads the expense first (unknown id → 404 `EXPENSE_NOT_FOUND`), then runs the same membership query on `expense.group` (non-member → 404 `GROUP_NOT_FOUND`); `DELETE /settlements/:id` follows the same order with `SETTLEMENT_NOT_FOUND`. On an edit the service sets `updatedBy` to the caller. The distinct 404 codes distinguish an unknown id from a non-member group (a low-risk existence oracle; see Known limitations).
 
 ### Rate limiting and other protections
 
 - Login and register have two limits (express-rate-limit), each returning 429 `RATE_LIMITED`: 10 failed logins per 15 minutes per email address, which does not depend on IP at all, and 100 requests per 15 minutes per client IP. **The proxy problem:** requests pass through Vercel's rewrite and then Render's proxy. With `app.set('trust proxy', 1)`, `req.ip` may be Vercel's egress address. If so, every user shares one IP bucket, so one busy minute locks everyone out, and the per-IP limit protects nothing. Never key on the leftmost `X-Forwarded-For` entry either: the client writes it and can fake it. Instead the IP key comes from `RATE_LIMIT_IP_SOURCE`, either `ip` (default) or the name of a header that a proxy sets and the client cannot override. When that header is comma-separated, pure `pickHeaderEntry(headerValue, RATE_LIMIT_IP_HOPS)` splits it on commas, trims each entry, drops empty entries and returns the `RATE_LIMIT_IP_HOPS`-th entry from the right (`1` by default = the rightmost entry; `2` = second-from-right, and so on), so the client-written leftmost entry is never used. If the header is missing, empty or has fewer entries than `RATE_LIMIT_IP_HOPS`, the key falls back to `req.ip` (`unknown` when absent). Set `RATE_LIMIT_IP_HOPS` to match the number of trusted proxy hops in front of the API. After deploy, log `req.ip` and the forwarding headers once and choose the settings from what they show. The per-email limit keeps password guessing covered whichever way that goes.
+- The limiter uses express-rate-limit's default in-memory store, which is per process: counters reset when Render restarts or wakes from sleep and are not shared across instances. The per-email limit also lets an attacker lock an email for 15 minutes after 10 failed attempts.
 - JSON body limit 10 kb, which is far above any valid request and blocks oversized payloads.
 - helmet for security headers. No CORS middleware: the browser reaches the API only through the same-origin rewrite, so a cross-origin page gets no CORS headers and the browser blocks its calls.
 - Mongoose `sanitizeFilter` is on, and every input passes zod first, so objects such as `{ "$gt": "" }` can never reach a query as an operator.
@@ -560,15 +563,16 @@ GET requests change nothing, so they need no header. Login and register are POST
 
 ## API specification
 
-The API is JSON over HTTPS under `/api`, with 21 endpoints (the CSV export returns `text/csv`); successful responses return the resource itself and every failure returns `{ "error": { "code", "message", "details"? } }`.
+The API is JSON over HTTPS under `/api`, with 21 endpoints (the CSV export returns `text/csv`); every `/api` response sets `Cache-Control: no-store`; successful responses return the resource itself and every failure returns `{ "error": { "code", "message", "details"? } }`.
 
 ### Conventions
 
 - Ids are 24-character hex ObjectIds, returned as `id` (not `_id`).
 - Money fields end in `Paise` and are integers. Dates are ISO 8601 strings in UTC.
-- Paginated lists (expenses, settlements) return `{ items, page, limit, total }`; `page` defaults to 1 and `limit` to 20, max 50. `GET /groups` is the one exception and returns a plain array, because a user belongs to few groups.
+- Paginated lists (expenses, settlements) return `{ items, page, limit, total }`; `page` defaults to 1 (max 1,000,000) and `limit` to 20 (max 50). `GET /groups` is the one exception and returns a plain array, because a user belongs to few groups.
+- Passwords are 8+ characters and at most 72 UTF-8 bytes; emails are at most 254 characters.
 - Embedded users come in two shapes, on purpose: `{ id, name, email }` for group members and auth responses, where the email identifies people; `{ id, name }` everywhere else (payer, creator, editor, splits, balances, transfers, settlements) to keep lists small.
-- Status codes: 200 OK, 201 Created, 204 No Content (delete), 400 malformed or schema-invalid input, 401 not authenticated, 403 authenticated but not allowed, 404 not found or not a member, 409 conflict, 422 valid shape but breaks a business rule, 429 rate limited, 500 unexpected.
+- Status codes: 200 OK, 201 Created, 204 No Content (delete), 400 malformed or schema-invalid input, 401 not authenticated, 403 authenticated but not allowed, 404 not found or not a member, 409 conflict, 413 payload too large, 415 unsupported media type, 422 valid shape but breaks a business rule, 429 rate limited, 500 unexpected.
 
 ### Endpoints
 
@@ -583,14 +587,19 @@ The API is JSON over HTTPS under `/api`, with 21 endpoints (the CSV export retur
 | POST | `/api/groups` | Yes | `name` | 201 group |
 | GET | `/api/groups/:groupId` | Member |  | 200 group with populated `members` |
 | POST | `/api/groups/:groupId/members` | Member | `email` | 201 group |
+| DELETE | `/api/groups/:groupId/members/:userId` | Member |  | 200 updated group (F12; see Stretch features) |
 | GET | `/api/groups/:groupId/expenses` | Member | `?page&limit` | 200 list of expenses |
 | POST | `/api/groups/:groupId/expenses` | Member | expense input | 201 expense |
+| GET | `/api/groups/:groupId/expenses/totals` | Member |  | 200 `{ totalPaise, count, categories: [{ category, totalPaise, count }] }` (F11; see Stretch features) |
+| GET | `/api/groups/:groupId/expenses/export` | Member |  | 200 `text/csv` attachment (F13; see Stretch features) |
 | GET | `/api/expenses/:expenseId` | Member |  | 200 expense |
 | PATCH | `/api/expenses/:expenseId` | Member | full expense input | 200 expense |
 | DELETE | `/api/expenses/:expenseId` | Member |  | 204 |
 | GET | `/api/groups/:groupId/balances` | Member |  | 200 balances + transfers |
 | GET, POST | `/api/groups/:groupId/settlements` | Member | `from, to, amountPaise, note?` | 200 list / 201 settlement |
 | DELETE | `/api/settlements/:settlementId` | Member |  | 204 |
+
+The member-removal, expense-totals and CSV-export rows are the stretch endpoints F11–F13, specified in the Stretch features section.
 
 `POST /api/auth/logout` (no body, no authentication required; idempotent) clears the session cookie and returns 204 even when the cookie is missing or expired. Every POST, PATCH and DELETE, including logout, must send `X-Requested-With: hisaab`, or it gets 403 `CSRF_HEADER_MISSING`.
 
@@ -617,10 +626,12 @@ The API is JSON over HTTPS under `/api`, with 21 endpoints (the CSV export retur
 }
 ```
 
-`value` means: omitted for `equal`, paise for `exact`, basis points for `percentage`. The zod schema is a discriminated union on `splitType`, so each variant has its own rules:
+`date` is optional: it is an ISO 8601 datetime with offset, must be a real calendar date (e.g. 2026-02-30 is rejected) and at most one day in the future. On create it defaults to now; on `PATCH`, omitting `date` keeps the existing date.
+
+`value` means: omitted for `equal`, paise for `exact` (integer 1 to 1,000,000,000), basis points for `percentage`. The zod schema is a discriminated union on `splitType`, so each variant has its own rules:
 
 - `equal`: 1–50 participants, no `value`.
-- `exact`: each `value` an integer ≥ 1; the sum check happens in the service (422).
+- `exact`: each `value` an integer from 1 to 1,000,000,000; the sum check happens in the service (422).
 - `percentage`: each `value` an integer from 1 to 10,000; the values must sum to exactly 10,000 (zod `refine`, 400).
 - All: `participants[].user` unique (zod `refine`), `amountPaise` integer 1 to 1,000,000,000, `description` 1–120 chars after trim.
 
@@ -631,6 +642,7 @@ The API is JSON over HTTPS under `/api`, with 21 endpoints (the CSV export retur
   "id": "6660a1b2c3d4e5f601234567",
   "group": "665f00aa11bb22cc33dd44ee",
   "description": "Hotel",
+  "category": null,
   "amountPaise": 99999,
   "paidBy": { "id": "665f1c2e8b3e4a0012ab34cd", "name": "Aarav" },
   "splitType": "percentage",
@@ -688,7 +700,7 @@ Built after the must-haves were deployed; the core contract above is unchanged a
 
 - **F11 — Expense categories and totals.** `Expense.category` is an optional string enum `EXPENSE_CATEGORIES = ['food', 'transport', 'stay', 'activities', 'shopping', 'other']` (unset in Mongo when null/omitted). `baseExpenseShape.category = z.enum(EXPENSE_CATEGORIES).nullable().optional()`; create and full-replacement `PATCH` set `category = body.category ?? undefined`, so omitting or clearing it clears the category; serialized expenses always include `category` (enum value or `null`). `GET /api/groups/:groupId/expenses/totals` (Member) aggregates by category with an ObjectId `$match` and returns `200 { totalPaise, count, categories: [{ category, totalPaise, count }] }` — non-empty buckets only, sorted by `totalPaise` desc, `category === null` ("Uncategorised") last, then `category` asc; an empty group returns `{ totalPaise: 0, count: 0, categories: [] }`. Errors: 400/401/404 `GROUP_NOT_FOUND`. Seed data sets Dinner and Snacks to `food` and Cab to `transport` (Goa balances unchanged).
 - **F12 — Remove a member whose net balance is zero and who has no expense or settlement history.** `DELETE /api/groups/:groupId/members/:userId` (Member; requires `X-Requested-With: hisaab` else 403 `CSRF_HEADER_MISSING`; 400 for bad ids; 404 `GROUP_NOT_FOUND` for non-members). Any member may call it, including self-removal when allowed. Service checks in order: target not in `group.members` → 404 `MEMBER_NOT_FOUND`; target is `group.createdBy` → 422 `CANNOT_REMOVE_CREATOR`; the member's net (from a shared unpopulated `computeGroupNets` using the same `$facet` aggregations and `computeNet` as balances) is not 0 → 422 `MEMBER_HAS_BALANCE` with `details: { netPaise }`; any expense in the group where the member is `paidBy` or appears in `splits.user`, or any settlement where the member is `from` or `to` → 422 `MEMBER_HAS_HISTORY` with `details: { expenseCount, settlementCount }` (counts from `Expense.countDocuments` and `Settlement.countDocuments`). On success it pulls the member, saves the group and returns `200` with the populated group. **Why no history:** balances are derived from expenses and settlements but list only current members, so removing a member who still appeared in history would make group nets stop summing to zero; blocking removal keeps every historical reference pointing at a current member and avoids any `INVALID_PARTICIPANT` edit caveat after removal.
-- **F13 — CSV export.** `GET /api/groups/:groupId/expenses/export` (Member; 400/401/404 `GROUP_NOT_FOUND`) returns every expense in the group, unpaginated, sorted `date` desc then `_id` desc (an empty group returns the header row only), as `200` with `Content-Type: text/csv; charset=utf-8` and `Content-Disposition: attachment; filename="<slug>-expenses.csv"` (`<slug>` = lowercased ASCII `[a-z0-9]+` runs joined by `-`, fallback `group`). Exactly 11 columns: `id,date,description,category,amountPaise,amountRupees,paidBy,splitType,splits,createdBy,updatedBy` (`date` ISO UTC; `category` and `updatedBy` empty when null; `amountRupees` is integer rupees with two paise digits, never floats; `splits` is `"<Name>:<rupees>"` joined by `"; "`). Fields containing `,`, `"`, CR or LF are quoted with `"` doubled (RFC 4180) and lines end with `\r\n`.
+- **F13 — CSV export.** `GET /api/groups/:groupId/expenses/export` (Member; 400/401/404 `GROUP_NOT_FOUND`) returns every expense in the group, unpaginated, sorted `date` desc then `_id` desc (an empty group returns the header row only), as `200` with `Content-Type: text/csv; charset=utf-8` and `Content-Disposition: attachment; filename="<slug>-expenses.csv"` (`<slug>` = lowercased ASCII `[a-z0-9]+` runs joined by `-`, fallback `group`). Exactly 11 columns: `id,date,description,category,amountPaise,amountRupees,paidBy,splitType,splits,createdBy,updatedBy` (`date` ISO UTC; `category` and `updatedBy` empty when null; `amountRupees` is integer rupees with two paise digits, never floats; `splits` is `"<Name>:<rupees>"` joined by `"; "`). Fields containing `,`, `"`, CR or LF are quoted with `"` doubled (RFC 4180) and lines end with `\r\n`. Text fields (description, paidBy, splits, createdBy, updatedBy) starting with `=`, `+`, `-`, `@`, tab (`\t`) or CR (`\r`) are prefixed with `'` before quoting to neutralise spreadsheet formulas.
 
 Client side: `api/expenses.js` exports `EXPENSE_CATEGORIES`, `CATEGORY_LABELS`, `getExpenseTotals` and `exportExpensesCsv` (plain GET string so JSON error normalization and the 401 redirect still work, with the Blob download built client-side); `useExpenseTotals` caches under `['expenseTotals', groupId]`, and `useRemoveMember` invalidates `['group', groupId]`, `['balances', groupId]` and `['groups']`.
 
@@ -702,7 +714,7 @@ Input is checked in four layers (form, zod schema, service rule, Mongoose schema
 | --- | --- | --- |
 | Client form | Required fields, rupee and percentage format, split adds up (live counter) | Field message; submit disabled |
 | zod schema (`validate` middleware) | Types, lengths, ranges, ObjectId format, enum values, unique participants, percentages sum to 10,000 | 400 `VALIDATION_ERROR` with `details: [{ path, message }]` |
-| Service rule | Membership of payer and participants, exact sum, ownership, duplicate member | 422, 403, 404 or 409 with a specific code |
+| Service rule | Membership of payer and participants, exact split sum, add-member conflicts, member removal rules (creator, zero net, no history) | 422, 403, 404 or 409 with a specific code |
 | Mongoose schema | Last line of defence for the same constraints | 400 `VALIDATION_ERROR` |
 
 The client checks are for speed and comfort only; the server never trusts them.
@@ -736,6 +748,7 @@ Services throw `ApiError` for every expected failure. Anything else that reaches
 | `ApiError` | its own | its own |
 | Body parser `entity.parse.failed` (bad JSON) | 400 | `MALFORMED_JSON` |
 | Body parser `entity.too.large` | 413 | `PAYLOAD_TOO_LARGE` |
+| Unsupported charset or encoding (`charset.unsupported`, `encoding.unsupported`, status 415) | 415 | `UNSUPPORTED_MEDIA_TYPE` |
 | Mongoose `ValidationError` | 400 | `VALIDATION_ERROR` |
 | Mongoose `CastError` (bad id that slipped past zod) | 400 | `INVALID_ID` |
 | Mongo duplicate key 11000 on `email` | 409 | `EMAIL_TAKEN` |
@@ -743,7 +756,7 @@ Services throw `ApiError` for every expected failure. Anything else that reaches
 | No route matched (`notFound` middleware) | 404 | `ROUTE_NOT_FOUND` |
 | Anything else | 500 | `INTERNAL_ERROR`, message "Something went wrong" |
 
-For 500s the handler logs the full error with method, path and a request id, but sends only the generic message. In development it also includes `stack` in the response to speed up debugging.
+Service-thrown `ApiError` codes include 404 `EXPENSE_NOT_FOUND` and `SETTLEMENT_NOT_FOUND` for unknown ids, while `GROUP_NOT_FOUND` is returned to non-members (id lookup precedes membership). For 500s the handler logs the full error with method, path and a request id, but sends only the generic message. It reuses the `X-Request-Id` header for that log line only when it matches `[A-Za-z0-9_-]{1,64}`; otherwise it generates a UUID. Outside production (`development` and `test`) it also includes `stack` in the response to speed up debugging.
 
 ### Process-level handling
 
@@ -756,7 +769,7 @@ For 500s the handler logs the full error with method, path and a request id, but
 
 - An Axios response interceptor converts every failure into `{ status, code, message, details }`. Network failures become `code: 'NETWORK_ERROR'` with "Can't reach the server. Check your connection and try again."
 - Forms map `details[].path` back to fields and show the message under the field; other errors show in a banner above the submit button.
-- Queries show an inline error card with a Retry button (TanStack Query `refetch`).
+- Queries show an inline error card with a Retry button (TanStack Query `refetch`) only when there is no cached data; a failed background refetch keeps the cached screen visible. Queries retry only transient failures (network errors, 429 and 5xx) up to 2 times, never other 4xx (`lib/queryRetry.js`).
 - A 401 from any route except `/auth/login`, `/auth/register`, `/auth/me` and `/auth/logout` resets the auth state and sends the user to `/login` with a "Session expired" notice. Login, register and logout show no session-expired notice, and a 401 from `/auth/me` at startup just means the user is logged out.
 - A top-level React error boundary catches render crashes and shows a "Reload" screen instead of a blank page.
 - Because the free Render service sleeps when idle, the first request can take a long time; the login page shows "Waking up the server…" if a request takes over 3 seconds, so slowness is not mistaken for failure.
@@ -776,37 +789,42 @@ The client is a Vite React SPA with six routes. Auth state lives in one React co
 | `/groups/:groupId/expenses/:expenseId/edit` | ExpenseFormPage in edit mode (any member) | Protected |
 | `*` | NotFound | Any |
 
-`ProtectedRoute` waits for the `/auth/me` check on first load (showing a spinner), then renders the page or redirects to `/login?next=<path>`, so the user returns to where they were after logging in.
+`ProtectedRoute` waits for the `/auth/me` check on first load (showing a spinner), then renders the page or redirects to `/login?next=<path>`, so the user returns to where they were after logging in. `next` is validated by `safeNext` (in-app same-origin path only; protocol-relative URLs, backslashes, control characters, absolute URLs and non-strings fall back to `/`).
 
 ### Components
 
 - **AppLayout:** header with app name, user name, Log out; main content area.
 - **GroupCard:** name, member count, "you are owed ₹X" (green) or "you owe ₹X" (red) or "settled up".
 - **CreateGroupDialog:** one name field.
-- **ExpenseList / ExpenseRow:** description, date, payer, amount, your share; Edit and Delete for every member; "edited by \<name>" shown whenever updatedBy is not null; Load more for pagination.
-- **ExpenseForm:** description, MoneyInput for amount, payer select, date, participant checkboxes, split type selector, SplitEditor.
+- **ExpenseList / ExpenseRow:** description, category badge when set, date, payer, amount, your share; Edit and Delete for every member; "edited by \<name>" shown whenever updatedBy is not null; Load more for pagination.
+- **CategoryTotals:** "Spending by category" card above the expense list, with buckets sorted by total (an "Uncategorised" bucket for `null`), hidden when the group has no expenses.
+- **Export CSV control:** on the Expenses tab beside Add expense; downloads the CSV response as a Blob using the filename from `Content-Disposition` (fallback `expenses.csv`) and shows a toast on failure.
+- **ExpenseForm:** description, category select, MoneyInput for amount, payer select, date, participant checkboxes, split type selector, SplitEditor; Cancel is disabled while a submit is pending.
 - **SplitEditor:** switches by split type:
   - equal: read-only list of computed shares;
   - exact: a MoneyInput per participant, plus "₹X left to assign" or "₹X over";
   - percentage: a percent input per participant, plus "X% left", and the computed rupee share beside each.
 - **MoneyInput:** text input with `inputMode="decimal"`, parses with `parseRupees`, shows the field error.
 - **BalanceList:** each member's net, sorted owed-most first.
-- **SettleUpList:** each suggested transfer "Diya pays Aarav ₹800.00" with Record payment; "Everyone is settled up" when empty. Below it, **SettlementList** shows recorded payments newest first (who paid whom, amount, date, note), each with a Delete button that asks for confirmation; Load more for pagination past 50 payments.
-- **RecordPaymentDialog:** from, to, amount prefilled from the suggestion, editable, optional note. If the amount is more than the payer currently owes, it warns "₹X more than Diya owes; her balance will flip to owed" and asks to confirm.
-- **MemberList / AddMemberForm:** names and emails; add by email.
-- **Shared:** Spinner, EmptyState, ErrorCard (with Retry), ConfirmDialog, Toast.
+- **SettleUpList:** each suggested transfer "Diya pays Aarav ₹800.00" with Record payment; "Everyone is settled up" when empty. Below it, **SettlementList** shows recorded payments newest first with an id tie-break (who paid whom, amount, local date, note), each with a Delete button that asks for confirmation; "Showing X of Y" with Load more past 50 payments, and a failed later page keeps the loaded rows with Retry.
+- **RecordPaymentDialog:** from, to, amount prefilled from the suggestion, editable, optional note; scrollable on short screens. If the amount is more than the payer currently owes, it warns before saving and asks to confirm. When the payer owes money and the payment flips their balance, the warning reads "₹100.00 more than Diya owes; Diya's balance will flip to owed."; if the payer owes nothing or is already owed, it describes the resulting balance instead (e.g. "Diya is already owed ₹X; this payment increases what Diya is owed to ₹Y.").
+- **MemberList / AddMemberForm:** names and emails; add by email (also invalidates balances). `MemberList` shows a Creator badge, disables Remove with a balance/loading/error hint unless the member is a non-creator with net 0, asks for confirmation ("They will lose access to the group."), and self-removal navigates to `/`.
+- **Shared:** Spinner, EmptyState, ErrorCard (with Retry), ConfirmDialog, Toast. `useFocusTrap` keeps Tab/Shift+Tab inside `ConfirmDialog`, `RecordPaymentDialog` and `CreateGroupDialog`, restores focus to the trigger on close, and falls back to `main` if the trigger unmounted; dialogs are scrollable and wire `aria-describedby` to warnings/errors.
 
 ### State management
 
-- **AuthContext:** `{ user, status, login, register, logout }`. JavaScript never holds the token; on start it calls `/auth/me`, and the cookie decides whether that returns the user or 401.
-- **Server state (TanStack Query):** query keys `['groups']`, `['group', groupId]`, `['expenses', groupId, page]`, `['balances', groupId]`, `['settlements', groupId, page]`.
+- **AuthContext:** `{ user, status, login, register, logout, sessionExpired, clearSessionExpired }`. JavaScript never holds the token; on start it calls `/auth/me`, and the cookie decides whether that returns the user or 401. A 401 on a protected route clears the query cache, resets auth and sets `sessionExpired` for the login notice.
+- **Server state (TanStack Query):** query keys `['groups']`, `['group', groupId]`, `['expenses', groupId, page]`, `['expense', expenseId]`, `['expenseTotals', groupId]`, `['balances', groupId]`, and per-page `['settlements', groupId, page]` (loaded via `useExpensePages`/`useSettlementPages` for Load more).
 - **Invalidation after mutations:**
 
 | Mutation | Invalidates |
 | --- | --- |
 | Create group | `['groups']` |
-| Add member | `['group', id]`, `['groups']` |
-| Create, edit or delete expense | `['expenses', id]`, `['balances', id]`, `['groups']` |
+| Add member | `['group', id]`, `['balances', id]`, `['groups']` |
+| Remove member | `['group', id]`, `['balances', id]`, `['groups']` |
+| Create expense | `['expenses', id]`, `['expenseTotals', id]`, `['balances', id]`, `['groups']` |
+| Edit expense | `['expenses', id]`, `['expense', expenseId]`, `['expenseTotals', id]`, `['balances', id]`, `['groups']` |
+| Delete expense | `['expenses', id]`, `['expenseTotals', id]`, `['balances', id]`, `['groups']` |
 | Record or delete settlement | `['settlements', id]`, `['balances', id]`, `['groups']` |
 
 - **Form state:** local `useState` in ExpenseForm; amounts kept as the typed strings and converted to paise only on submit, so the user's text is never reformatted while typing.
@@ -826,15 +844,15 @@ The client is a Vite React SPA with six routes. Auth state lives in one React co
 
 - **Loading:** skeleton rows in lists; spinner in buttons while a mutation is pending, and the button is disabled to stop double submits.
 - **Empty:** Groups "No groups yet. Create one for your next trip."; Expenses "No expenses yet. Add the first one."; Balances "Everyone is settled up."
-- **Error:** ErrorCard with the server message and Retry.
+- **Error:** ErrorCard with the server message and Retry; when cached data exists, a failed background refetch keeps showing the cached content instead of an error card.
 - **Success:** toast "Expense added", "Payment recorded", and so on.
 - **Destructive:** delete asks "Delete 'Dinner' (₹1,200.00)? Balances will update."
-- **Accessibility:** every input has a visible label, errors are linked with `aria-describedby`, colour is never the only signal (owed and owing also say "owes" or "is owed"), and everything works by keyboard.
+- **Accessibility:** every input has a visible label, errors are linked with `aria-describedby`, colour is never the only signal (owed and owing also say "owes" or "is owed"), dialogs trap and restore focus (see `useFocusTrap`), and everything works by keyboard.
 - **Layout:** mobile-first single column, two columns (list and balances) from 1024 px.
 
 ## Testing strategy
 
-The test pyramid puts most cases on the pure domain functions, a full set of API tests against an in-memory MongoDB, a few component tests, and one manual end-to-end script run on the deployed app. CI runs everything except the manual script on every push.
+This section started as the design-time plan; it now reflects the tests in the repository. Current counts: **server 174 tests in 10 suites** (5 unit, 5 integration) and **client 131 tests in 21 files**, all passing (see the README for the latest coverage run). The test pyramid puts most cases on the pure domain functions, a full set of API tests against an in-memory MongoDB, component/lib/hook tests in the client toolchain, and one manual end-to-end script run on the deployed app. CI runs everything except the manual script on every push.
 
 ### Unit tests (Jest, `server/tests/unit`)
 
@@ -848,6 +866,7 @@ The test pyramid puts most cases on the pure domain functions, a full set of API
 - Equal ₹100 among 3 → \[3,334, 3,333, 3,333\] (A2 example).
 - Percentage ₹999.99 at 3,333 / 3,333 / 3,334 → \[33,330, 33,330, 33,339\] (A2 example).
 - Same input in a different participant order gives the same share per user (determinism).
+- Single participant with a zero or positive total; two leftover paise assigned by remainder regardless of input order; duplicate-weight remainder ties broken by ascending user id; arbitrary integer weights such as 2 : 1 : 1.
 - 1 paisa among 3 people → one person 1, two people 0.
 - Maximum: 1,000,000,000 at 10,000 bp for one person → exactly 1,000,000,000 (no overflow).
 - **Property test:** 1,000 random cases (total 1 to 10⁹, 1–50 people, random weights) assert (a) shares sum to the total, (b) every share differs from its exact real-number share by less than 1 paisa, (c) every share ≥ 0. A fixed random seed keeps CI repeatable.
@@ -864,13 +883,14 @@ The test pyramid puts most cases on the pure domain functions, a full set of API
 - Goa trip → exactly the three transfers in A5, in that order.
 - Counterexample (P, Q, R, S, T) → 4 transfers, with a comment that the optimum is 3.
 - All zero → empty list; two people → one transfer.
+- Equal multi-debtor amounts, equal creditors with equal debtors, and one creditor with three equal debtors settle deterministically by user id; zero-net members are ignored.
 - Property: applying the transfers to the nets leaves everyone at 0, and the count is at most (non-zero members − 1).
 
 **`pickHeaderEntry` (rate-limit IP header parsing)**
 
 - `hops = 1` returns the rightmost entry; `hops = 2` returns the second-from-right; a spoofed leftmost entry is ignored.
 - Missing, empty or fewer entries than `hops` → `null`; whitespace is trimmed and empty entries dropped; single-value header works.
-- `parseEnv` defaults `RATE_LIMIT_IP_HOPS` to 1 and rejects values below 1.
+- Invalid hop counts (non-integers or below 1) return `null`.
 
 ### Integration tests (Jest + Supertest + mongodb-memory-server)
 
@@ -878,20 +898,19 @@ Setup: `beforeAll` starts an in-memory MongoDB and connects Mongoose; `afterEach
 
 | Area | Cases |
 | --- | --- |
-| Auth | register 201 sets an `HttpOnly; SameSite=Lax` cookie and puts no token in the body; duplicate email 409; weak password 400; login wrong password 401 with the same message as unknown email; `/me` without the cookie 401; expired token 401 `TOKEN_EXPIRED`; `alg: none` token 401; POST without `X-Requested-With` 403 `CSRF_HEADER_MISSING`; logout returns 204 and clears the cookie with a valid session, without a session and with an expired token; logout without `X-Requested-With` 403 `CSRF_HEADER_MISSING` |
-| Groups | create 201 with creator as member; list shows only my groups with `myNetPaise`; non-member GET 404; invalid id 400; add member by email 201; unknown email 404; existing member 409; a 51st member 422 `GROUP_FULL`; member removal: pristine member removed 200 (removed member 404, nets sum to 0, re-add 201), self-removal 200, `MEMBER_NOT_FOUND` 404, `CANNOT_REMOVE_CREATOR` 422, `MEMBER_HAS_BALANCE` 422 with `netPaise` (both signs), `MEMBER_HAS_HISTORY` 422 with `{ expenseCount, settlementCount }` for the settled-up expense+settlements repro and settlement-only history |
-| Expenses | equal create 201 and splits sum to total; exact mismatch 422 with details; percentages not summing to 10,000 400; participant not in group 422; duplicate participant 400; another member's PATCH 200 with updatedBy set; non-member PATCH 404; PATCH recomputes splits; DELETE 204; pagination returns newest first with correct `total` |
+| Auth | register 201 sets an `HttpOnly; SameSite=Lax` cookie and puts no token in the body; duplicate email 409; weak password 400; passwords rejected over 72 UTF-8 bytes (73 ASCII chars and 37 multibyte `é` = 74 bytes) and accepted at exactly 72 bytes; email over 254 characters 400; login wrong password 401 with the same message as unknown email; `/me` without the cookie 401; expired token 401 `TOKEN_EXPIRED`; `alg: none` token 401; signed token with a non-ObjectId `sub` 401 `INVALID_TOKEN`; POST without `X-Requested-With` 403 `CSRF_HEADER_MISSING`; logout returns 204 and clears the cookie with a valid session, without a session and with an expired token; logout without `X-Requested-With` 403 `CSRF_HEADER_MISSING`; environment validation (missing secrets fail, test defaults, `RATE_LIMIT_IP_HOPS` coerces and rejects < 1, `JWT_EXPIRES_IN` duration format, `JWT_SECRET` UTF-8 byte length); `Cache-Control: no-store` on API responses; malformed JSON 400 `MALFORMED_JSON`; body over 10 kb 413 `PAYLOAD_TOO_LARGE`; unsupported JSON charset 415 `UNSUPPORTED_MEDIA_TYPE`; unknown route 404 `ROUTE_NOT_FOUND`; 11th failed login for one email 429 `RATE_LIMITED` |
+| Groups | create 201 with creator as member; list shows only my groups with `myNetPaise`; non-member GET 404; invalid id 400; add member by email 201; unknown email 404; existing member 409; invalid email and email over 254 characters 400; a 51st member 422 `GROUP_FULL`; two concurrent adds at the 50-member limit serialise to one 201 and one 422 with 50 unique members; member removal: pristine member removed 200 (removed member 404, nets sum to 0, re-add 201), self-removal 200, `MEMBER_NOT_FOUND` 404, `CANNOT_REMOVE_CREATOR` 422 (before the balance check), `MEMBER_HAS_BALANCE` 422 with `netPaise` (both signs), `MEMBER_HAS_HISTORY` 422 with `{ expenseCount, settlementCount }` for the settled-up expense+settlements repro and settlement-only history |
+| Expenses | equal create 201 and splits sum to total; exact mismatch 422 with details; exact participant values above ₹1 crore 400; percentages not summing to 10,000 400; participant not in group 422; duplicate participant 400; strict calendar dates (2026-02-30 and 2026-02-29 rejected; 2024-02-29 and 2026-02-28 accepted); another member's PATCH 200 with updatedBy set; non-member PATCH 404; unknown id 404 `EXPENSE_NOT_FOUND`; PATCH recomputes splits; DELETE 204; pagination returns newest first with correct `total`; page and limit validated up to 1,000,000 and 50; F11 categories create/PATCH/clear/invalid enum and totals sorting with `null` bucket; F13 CSV headers, 11 columns, RFC 4180 escaping, slug filename, unpaginated export and formula neutralisation in descriptions and member names |
 | Balances | Goa trip scenario returns the exact JSON in the API section; after deleting E3, balances update; aggregate `$match` uses ObjectId (regression test for the all-zero bug) |
-| Settlements | record D → A 80,000 then balances show 2 remaining transfers; `from` = `to` 400; non-member party 422; DELETE by a member 204 and balances revert; an amount above what `from` owes is accepted and flips the sign |
-| Errors | malformed JSON 400 `MALFORMED_JSON`; unknown route 404 `ROUTE_NOT_FOUND`; 11 failed logins for one email give 429 (per-email limit) |
+| Settlements | record D → A 80,000 then balances show 2 remaining transfers; `from` = `to` 400; non-member party 422; DELETE by a member 204 and balances revert; an amount above what `from` owes is accepted and flips the sign; newest-first pagination and page/limit caps; unknown id 404 `SETTLEMENT_NOT_FOUND`, non-member 404 `GROUP_NOT_FOUND` |
 
-### Frontend tests (Vitest + React Testing Library)
+### Frontend tests (Vitest 4 + React Testing Library)
 
-- SplitEditor exact mode: typing amounts updates "₹X left to assign" and enables submit only at ₹0 left.
-- SplitEditor percentage mode: shows "0.01% left" for 33.33 + 33.33 + 33.33.
-- MoneyInput shows an error for "12.345".
-- ProtectedRoute redirects to `/login` when `/auth/me` returns 401.
-- `lib/money.js` runs the same `allocate` cases as the server, so both copies stay in step.
+- `lib/money.js` runs the same parse, format and `allocate` cases as the server (including the 1,000-case seeded property test), keeping both copies in step.
+- `lib/safeNext.js` accepts in-app paths with query/hash and rejects protocol-relative, backslash/percent-encoded backslash, control-character, absolute and non-string targets; `lib/queryRetry.js` retries only status 0, 429 and 5xx up to the cap and never other 4xx.
+- `api/client.js` adds the CSRF header, never triggers the unauthorized handler for auth-exempt 401 paths (including `/auth/logout`), and normalises errors; `AuthContext` clears the query cache on expiry; `ProtectedRoute` redirects to `/login?next=`.
+- Components and pages: `MoneyInput` ("12.345" error linked with `aria-describedby`), `SplitEditor` (exact "₹X left" and submit only at ₹0; percentage "0.01% left" and preview at 100%), `ExpenseForm` (submits paise, blocks unbalanced exact splits, maps field errors, category hydration/replacement), `CategoryTotals` (buckets, Uncategorised, hidden when empty, cached totals on refetch error), `CreateGroupDialog`/`ConfirmDialog`/`RecordPaymentDialog` (focus trap and restore, Escape, fallback to `main` when the trigger unmounts; overpayment confirmation and wording for flip, zero-balance and creditor payers), `MemberList` (creator badge, hints, disabled states, confirm/removal, self-removal and error toast), `SettlementList` (newest first with plain id tie-break, local dates, Load more and failed-page Retry), `ExpenseFormPage` (initial error vs cached form on background refetch error, create/edit navigation, Cancel disabled during submit, no navigation after unmount), `Groups` and `GroupDetail` (cached data retained on refetch error, CSV export control, member-removal wiring, settlement pagination, self-removal navigation), Login/Register (clear edited field and form errors).
+- Hooks: query keys (`['expense', expenseId]`, `['expenseTotals', groupId]`, per-page expenses and settlements), mutation invalidations (group, member add/remove, expense/totals, settlement), Load more not advancing past a failed page, and settlement page 2 past 50.
 
 ### Manual end-to-end script (run on the deployed URLs)
 
@@ -912,7 +931,7 @@ Keep a table in the README while building: date, symptom, root cause, fix, test 
 
 ### Coverage and CI
 
-- Target: 90%+ line coverage on `domain/` and `services/`, reported with `jest --coverage`; no target on React components.
+- Target: 90%+ line coverage on `domain/` and `services/`, reported with `jest --coverage`; no target on React components. Current local run (2026-12-17): 93.56% overall lines, 100% in `src/domain` and 96.39% in `src/services`; server 174 tests in 10 suites and client 131 tests in 21 files, all passing.
 - `.github/workflows/ci.yml`: on push and pull request, Node 20, `npm ci`, lint, server tests, client tests and `vite build`. A green badge goes at the top of the README.
 
 ## Deployment
@@ -924,10 +943,11 @@ The app runs on three free tiers: MongoDB Atlas (database), Render (API) and Ver
 | Variable | Where | Example | Notes |
 | --- | --- | --- | --- |
 | `MONGODB_URI` | Render, local `.env` | `mongodb+srv://hisaab:…@cluster0.x.mongodb.net/hisaab` | Database name in the path |
-| `JWT_SECRET` | Render, local `.env` | 64 hex chars | Generate with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
-| `JWT_EXPIRES_IN` | Render | `7d` |  |
+| `JWT_SECRET` | Render, local `.env` | 64 hex chars | Required; at least 32 bytes (UTF-8 byte length; 64 hex chars recommended). Generate with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
+| `JWT_EXPIRES_IN` | Render, local `.env` (optional) | `7d` | Duration such as `7d` (a number followed by `ms`, `s`, `m`, `h` or `d`); defaults to `7d` |
 | `NODE_ENV` | Render | `production` | Hides stacks, switches log format |
 | `PORT` | Render sets it |  | Server reads `process.env.PORT` |
+| `NODE_VERSION` | Render (optional) | `20` | Pins Node 20; Mongoose 9 needs Node ≥ 20.19 |
 | `RATE_LIMIT_IP_SOURCE` | Render, local .env (optional) | `ip` | Defaults to `ip`; or the name of a header a proxy sets. Comma-separated values are parsed from the right using `RATE_LIMIT_IP_HOPS` entries; the client-written leftmost entry is never used. Choose after deploy (see Rate limiting) |
 | `RATE_LIMIT_IP_HOPS` | Render, local .env (optional) | `1` | Defaults to `1`; which comma-separated entry from the right of `RATE_LIMIT_IP_SOURCE` is the client IP (match the trusted proxy hop count) |
 
@@ -937,18 +957,18 @@ The app runs on three free tiers: MongoDB Atlas (database), Render (API) and Ver
 
 1. Create a free M0 cluster in the Mumbai region (closest to users and to Render's Singapore region).
 2. Create a database user with read/write on the `hisaab` database only.
-3. Network access: allow `0.0.0.0/0`, because free Render services have no fixed outbound IP. The password and TLS still protect the cluster; this is listed under limitations.
+3. Network access: add the outbound IP ranges listed in the Render service's **Connect → Outbound** tab for its region (Singapore) to Atlas Network Access; these ranges are shared across Render services in the same region and can change, so re-check the Outbound tab if Atlas starts refusing connections. Add your own IP address too for local development.
 4. Copy the connection string into `MONGODB_URI`.
 5. Indexes are created by Mongoose `autoIndex` on first start; for production this is acceptable at this size, and `syncIndexes()` runs in the seed script.
 
 ### Render (API)
 
-1. New Web Service from the GitHub repo; root directory `server`; region Singapore.
-2. Build command `npm ci`; start command `node src/server.js`.
+1. New Web Service from the GitHub repo; leave **Root Directory** at the repository root (not `server`; the npm workspace lockfile and both workspaces live at the root); region Singapore.
+2. Build Command `npm ci`; Start Command `node server/src/server.js`.
 3. Health check path `/api/health`.
-4. Add the environment variables above.
+4. Add the environment variables above, including `NODE_ENV=production` (Render sets `PORT`) and optionally `NODE_VERSION=20` (Mongoose 9 needs Node ≥ 20.19).
 5. Auto-deploy on push to `main`.
-6. Free services sleep after a period without traffic, so the first request after a pause is slow. The README says so, and the client shows a "Waking up the server" message.
+6. Free services sleep after a period without traffic, so the first request after a pause is slow. The README says so, and the client shows a "Waking up the server…" message.
 
 ### Vercel (frontend)
 
@@ -959,7 +979,7 @@ The app runs on three free tiers: MongoDB Atlas (database), Render (API) and Ver
 ```json
 {
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://hisaab-api.onrender.com/api/:path*" },
+    { "source": "/api/:path*", "destination": "https://hisaab-9t2b.onrender.com/api/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
@@ -969,11 +989,11 @@ The app runs on three free tiers: MongoDB Atlas (database), Render (API) and Ver
 
 ### Seed data
 
-`npm run seed` (in `server`) wipes and recreates the demo data: four users (Aarav, Bhavya, Chetan, Diya, all with password `demo1234`) and the Goa trip group with E1–E3 from A4. Run it once against Atlas after deploy. The README lists the demo login, so a reviewer can see balances and settle-up without typing anything. The seed refuses to run when `NODE_ENV=production` unless `--force` is passed, so it cannot wipe real data by accident.
+`npm run seed` from the repo root wipes and recreates the demo data: four users (Aarav, Bhavya, Chetan, Diya, all with password `demo1234`) and the Goa trip group with E1–E3 from A4 (categories food, transport and food). Run it once against Atlas after deploy. The README lists the demo login, so a reviewer can see balances and settle-up without typing anything. The seed refuses to run when `NODE_ENV=production` unless `--force` is passed, so it cannot wipe real data by accident.
 
 ### Post-deploy smoke test
 
-1. `GET https://hisaab-api.onrender.com/api/health` returns `{ "status": "ok", "db": "up" }`.
+1. `GET https://hisaab-9t2b.onrender.com/api/health` returns `{ "status": "ok", "db": "up" }`.
 2. Log in on the Vercel URL as `aarav@demo.in`; Goa trip shows "you are owed ₹800.00".
 3. Open Balances; the three transfers from A5 appear.
 4. Hard-refresh on `/groups/<id>`; the page loads (rewrite works).
@@ -984,7 +1004,7 @@ The app runs on three free tiers: MongoDB Atlas (database), Render (API) and Ver
 - 401 on every request after login: the cookie was not stored. Check that the client calls `/api` on the Vercel origin, not Render directly.
 - API calls return HTML in production: the SPA fallback is listed before the `/api` rewrite in `vercel.json`.
 - 503 from health: Atlas network access or a typo in `MONGODB_URI`.
-- Rate limiter blocks everyone: `trust proxy` not set, so every request appears to come from Render's proxy IP.
+- Rate limiter blocks everyone: proxy/IP configuration is wrong (`trust proxy` / `RATE_LIMIT_IP_SOURCE` / `RATE_LIMIT_IP_HOPS`); log `req.ip` and forwarding headers once and choose the settings from what they show.
 
 ## Multi-agent build plan
 
@@ -1061,7 +1081,7 @@ backend-features needs both domain and backend-core merged; frontend-features ne
 1. **Phase 0, you:** create the repo, root `package.json` with `dev`, `test` and `lint` scripts, ESLint and Prettier, `.gitignore`, both `.env.example` files, CI workflow, `docs/DESIGN.md`, `AGENTS.md`, `.opencode/agents/*.md`. Install Code0, sign in, add the repo. Create the Atlas cluster and the empty Render and Vercel projects.
 2. **Phase 1, in parallel:** `domain`, `backend-core`, `frontend-shell`. Deploy as soon as health and login work.
 3. **Phase 2, in parallel:** `backend-features`, `frontend-features`.
-4. **Phase 3, you:** wire everything together, the Code0 passes, bug fixes with tests, seed Atlas, manual end-to-end script, screenshots, the two diagrams embedded as Mermaid from `docs/diagrams.md` (no PNGs), README.
+4. **Phase 3, you:** wire everything together, the Code0 passes, bug fixes with tests, seed Atlas, manual end-to-end script, screenshots, the architecture diagram embedded in the README (Mermaid source for both diagrams in `docs/diagrams.md`, no PNGs), README.
 
 **Timebox.** Stretch items F11–F13 stay out unless every must-have passes its tests and is deployed with at least 12 hours left. Merge each agent branch as soon as it is green instead of saving merges for the end: five branches of merges and follow-up fixes can take a full day on their own.
 
@@ -1095,15 +1115,15 @@ that explains each function in two sentences.
 
 ### Where Code0 is used
 
-Frigga grades AI tool usage at 15% and asks for 3–5 documented Code0 activities: what it did, what you checked yourself, and the outcome. Code0 runs on free OpenRouter models or drives Claude Code, Codex, Copilot CLI or Cursor; it does not drive OpenCode, so these activities run in Code0 alongside the OpenCode build.
+Frigga grades AI tool usage at 15% and asks for 3–5 documented Code0 activities: what it did, what you checked yourself, and the outcome. Code0 runs on free OpenRouter models or drives Claude Code, Codex, Copilot CLI or Cursor; it does not drive OpenCode, so these activities ran in Code0 alongside and after the OpenCode build. Activities 1, 2, 4 and 5 were run as retrospective passes on the merged checkout on 2026-12-17 (the design planned them after the earlier merges); Activity 3 was a post-fix root-cause analysis of the F12 member-removal bug (fix already merged in `d74fa9b`).
 
-| # | When | Code0 feature | Task | What you verify |
+| # | When actually run | Code0 feature | Task | What you verify |
 | --- | --- | --- | --- | --- |
-| 1 | After Phase 1 merge | Chat + Code Graph / function tracing | Trace the add-expense request from route to `allocate` and back; compare with the request lifecycle in this doc | Each hop matches; note any layer that leaks logic |
-| 2 | After `domain` merges | Test Writer specialist | Generate extra tests for `simplifyDebts` and `allocate` | Recompute 2–3 of its expected values by hand; reject wrong ones; keep the useful edge cases |
-| 3 | When the first real bug appears | Bug Hunter specialist | Find the cause (the aggregate ObjectId bug is a likely candidate) | Write a failing test first, confirm the fix makes it pass |
-| 4 | After `backend-features` merges | Security Reviewer specialist | Review auth, token handling and membership checks | Confirm each finding against the code; fix or document why not (ask it to check the cookie flags and the CSRF header check) |
-| 5 | Before submission | PR Reviewer specialist, or a refactor | Review the `frontend-features` branch, or pull repeated form-error code into a hook | Run the full test suite and the manual script after any change |
+| 1 | 2026-12-17 retrospective pass on the merged checkout (planned after the Phase 1 merge) | Chat + Code Graph / function tracing (graph unavailable; verified from source) | Trace the add-expense request from route to `allocate` and back; compare with the request lifecycle in this doc | Each hop matches; note any layer that leaks logic |
+| 2 | 2026-12-17 retrospective pass on the merged checkout (planned after `domain` merges) | Test Writer specialist | Generate extra tests for `simplifyDebts` and `allocate` | Recompute 2–3 of its expected values by hand; reject wrong ones; keep the useful edge cases |
+| 3 | 2026-12-16/17 post-fix (F12 member-removal fix merged in `d74fa9b`) | Bug Hunter specialist | Root-cause analysis of the F12 member-removal balance bug (the history guard blocks removing a member with expense or settlement history) | Write a failing regression test first, confirm the fix makes it pass |
+| 4 | 2026-12-17 retrospective pass on the merged checkout (planned after `backend-features` merges) | Security Reviewer specialist | Review auth, token handling and membership checks | Confirm each finding against the code; fix or document why not (ask it to check the cookie flags and the CSRF header check) |
+| 5 | 2026-12-17 before submission | PR Reviewer specialist | Review the merged frontend feature code | Run the full test suite and the manual script after any change; the review itself inspected tests without running them (the client suite was green at 72 tests / 13 files from the prior commit, and is 131 tests / 21 files after the follow-up fixes) |
 
 For each one, save a screenshot to `docs/code0/` and write the prompt, result, your check and the outcome straight away; reconstructing them at the end is slower and less convincing. The README's AI section should also say plainly that OpenCode agents wrote most of the first draft of the code under your direction. Frigga says it will test whether you can explain everything, so being upfront about the workflow is safer than having it surface in the interview.
 
@@ -1131,22 +1151,30 @@ The README covers Frigga's nine required items first and in their order, so a re
 - Balances are recomputed on every request. That is fast at group scale, but a group with very many expenses would need a cached balance updated in a transaction.
 - Settle-up uses greedy matching: at most n − 1 payments, not always the true minimum (counterexample in A5).
 - INR only; no currency conversion.
-- Members must already have an account; no email invites. A member can be removed only when their net balance is exactly zero, they have no expense or settlement history in the group (otherwise 422 `MEMBER_HAS_HISTORY`), and they are not the creator; the creator can never be removed.
+- Members must already have an account; no email invites. A non-creator member with zero net and no expense or settlement history can be removed by any member (including themselves, as a leave action in that case); otherwise removal returns 422 `MEMBER_HAS_BALANCE` or `MEMBER_HAS_HISTORY`, and the creator can never be removed. There is no dedicated leave flow beyond this.
 - Any member can edit or delete any expense in the group. Only the last editor is kept; there is no full edit history and no undo for deletes.
 - Sessions last 7 days with no refresh tokens, and a token cannot be revoked early: logout clears the cookie only in that browser.
 - No real-time updates between users; data refreshes on navigation, focus or reload.
 - The split preview logic exists in both client and server, kept in step by shared test cases.
-- Free hosting: the API sleeps when idle, so the first request is slow; Atlas accepts connections from any IP.
+- Free hosting: the API sleeps when idle, so the first request is slow; Atlas network access is limited to Render's regional outbound IP ranges (shared across Render services in the region and can change; re-check the Render Outbound tab if connections fail) plus the developer's own IP for local development.
+- Check-then-act across collections: each individual write touches one document, but member removal reads balances and history and then saves the group in separate operations, so a concurrent expense or settlement referencing the member could land between the check and the pull. Member addition is atomic (conditional `findOneAndUpdate`); removal would need a transaction or version guard.
+- Auth rate limiting uses express-rate-limit's in-memory per-process store: counters reset on restart/sleep and are not shared across instances. The per-email login limit (10 failed attempts per 15 minutes) can be abused to lock an email for 15 minutes. With the default `RATE_LIMIT_IP_SOURCE=ip` behind the Vercel rewrite, `req.ip` can be a shared proxy address (one shared 100-requests/15-minutes bucket); choose a trusted header plus `RATE_LIMIT_IP_HOPS` after checking logs.
+- Existence oracle in 404 codes: unknown expense or settlement ids return `EXPENSE_NOT_FOUND` / `SETTLEMENT_NOT_FOUND`, while ids that exist in another group return `GROUP_NOT_FOUND`; a caller with a guessed id can tell whether it exists (low-risk, no data exposed).
+- No quotas on authenticated writes and an unpaginated CSV export: only login and register are rate limited, and `GET /api/groups/:groupId/expenses/export` returns every expense in one response, a free-tier abuse/scale risk for very large groups.
+- SHA-256 repository: `actions/checkout` needs v6+ (v6.0.3 added support), and some third-party developer integrations may not support SHA-256 repositories yet.
+- Dependencies were upgraded on 2026-12-17 (Mongoose 9, React Router 7, zod 4, Vitest 4, mongodb-memory-server 12); `npm audit --omit=dev` is clean, while a moderate dev-only `glob` advisory remains via Jest with no fixed release at the time of writing.
 
 ### Future work
 
 - Optimal settle-up for small groups: an exact search over subsets that sum to zero is practical up to about 15 members, with greedy as the fallback.
-- Email invites with a signed invite link; a self-service "leave group" flow for members with no history.
+- Email invites with a signed invite link; a dedicated "leave group" flow for members with no history (self-removal already works for non-creators with zero net and no history).
 - Refresh tokens and server-side session revocation.
+- Transactions or version guards for cross-collection races (member removal) and a shared rate-limit store (e.g. Redis) across instances.
 - Shared `@hisaab/core` package for the money functions used by both client and server.
 - Monthly charts and receipt photos (expense categories and CSV export are now implemented as stretch F11 and F13).
 - Live updates with WebSockets or server-sent events when another member adds an expense.
 - UPI deep links for "Pay ₹800 to Aarav" on each suggested transfer.
+- Upgrade Jest when the transitive dev-only `glob` advisory has a fixed release.
 
 ## Explain-it checklist
 

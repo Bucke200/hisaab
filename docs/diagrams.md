@@ -16,7 +16,7 @@ flowchart TB
     subgraph API["Express API on Render"]
         MW["<b>Middleware</b><br/>helmet, cookie + body parsing<br/>rate limit, CSRF check<br/>requireAuth (cookie), validate<br/>loadGroupForMember"]
         Ctrl["<b>Controller</b><br/>reads req.valid, calls one service<br/>sends status and JSON"]
-        Svc["<b>Service</b><br/>business rules: membership<br/>ownership, exact-sum check"]
+        Svc["<b>Service</b><br/>business rules: membership<br/>split rules, exact-sum check"]
         Domain["<b>Domain (pure functions)</b><br/>money, allocate, balances, settle"]
         Models["<b>Mongoose models</b><br/>User, Group, Expense, Settlement"]
         Err["<b>Error handler</b><br/>any thrown error becomes<br/>one JSON error shape"]
@@ -82,4 +82,4 @@ flowchart TB
     Reviewer -. "reviews each branch" .-> P2
 ```
 
-backend-features needs both domain and backend-core merged; frontend-features needs only frontend-shell. Code0 activities #1 to #4 happen during the build (after the Phase 1 merge, after domain merges, at the first real bug, after backend-features merges); only #5 is in Phase 3.
+backend-features needs both domain and backend-core merged; frontend-features needs only frontend-shell. Code0 activities #1 to #4 were documented after their related merges (retrospectively on 2026-12-17); only #5 belongs to Phase 3.

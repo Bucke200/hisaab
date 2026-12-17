@@ -39,7 +39,7 @@ Three lines per merged branch (see `docs/DESIGN.md`, Multi-agent build plan → 
 
 ### Reviewer observations (non-blocking)
 
-- New 404 codes `EXPENSE_NOT_FOUND` / `SETTLEMENT_NOT_FOUND` (DESIGN did not name them; non-members still get `GROUP_NOT_FOUND`).
+- New 404 codes `EXPENSE_NOT_FOUND` / `SETTLEMENT_NOT_FOUND` (DESIGN did not name them at merge time; now documented, with non-members still getting `GROUP_NOT_FOUND`).
 - `PATCH` keeps the existing date if omitted.
 - `seed.js` validates env before the production guard.
 - Extra `['expense', expenseId]` query key for edit mode.
