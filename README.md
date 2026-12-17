@@ -10,24 +10,14 @@ Hisaab is a MERN web app for splitting shared expenses in a group (a hostel wing
 
 ## Features
 
-All must-have requirements (F1–F10) are implemented:
-
-- **F1 — Accounts:** register with name, email and password; log in; log out; stay logged in across refreshes (httpOnly session cookie).
-- **F2 — Groups:** create a group and list your groups, each with your net balance in that group.
-- **F3 — Members:** add a registered user to a group by email (up to 50 members).
-- **F4 — Expenses:** add an expense with description, amount, payer, date and participants, split **equally**, by **exact amounts**, or by **percentage**.
-- **F5 — Edit and delete expenses:** any group member can edit or delete any expense in the group; the last editor is recorded and shown as "edited by ⟨name⟩".
-- **F6 — Paginated list:** a group's expenses, newest first, paginated (page size 20 by default, max 50).
-- **F7 — Balances:** every member's net balance in a group, exact to the paisa (green if owed, red if owing).
-- **F8 — Settle-up suggestions:** at most _n − 1_ suggested payments, deterministic for the same balances.
-- **F9 — Settlements:** record a settlement payment (with an overpayment warning), list recorded payments, and delete a mistaken settlement so balances update immediately.
-- **F10 — Seed script:** creates four demo users and the "Goa trip" group with three expenses (and refuses to run in production without `--force`).
-
-Stretch items F11–F13 are also implemented:
-
-- **F11 — Expense categories:** an optional category on each expense (`food`, `transport`, `stay`, `activities`, `shopping`, `other`) with a per-category spending total (plus an "Uncategorised" bucket for expenses without one).
-- **F12 — Remove a member:** remove a member whose net balance is exactly zero (otherwise 422 `MEMBER_HAS_BALANCE`) and who has no expenses or settlements in the group (otherwise 422 `MEMBER_HAS_HISTORY`); the group creator can never be removed (422 `CANNOT_REMOVE_CREATOR`).
-- **F13 — CSV export:** export all of a group's expenses as CSV with columns `id,date,description,category,amountPaise,amountRupees,paidBy,splitType,splits,createdBy,updatedBy` (RFC 4180 escaping, no pagination cap; text cells starting with `=`, `+`, `-`, `@`, tab or CR are prefixed with `'` to neutralise spreadsheet formulas).
+- **Accounts** — register with name, email and password, stay signed in across refreshes (httpOnly session cookie), and log out.
+- **Groups** — create a group and see all your groups with your net balance in each; add registered users by email (up to 50 members).
+- **Expenses** — add an expense with description, amount (₹), payer, date and participants, split **equally**, by **exact amounts**, or by **percentage**; optionally tag it with a category (`food`, `transport`, `stay`, `activities`, `shopping`, `other`). Any member can edit or delete an expense and the last editor is recorded ("edited by ⟨name⟩"). Expenses are listed newest first, 20 per page.
+- **Balances** — every member's net balance in a group, exact to the paisa (green if owed, red if owing), with a per-category spending total for the group.
+- **Settle up** — at most _n − 1_ suggested payments that bring the group to zero; record a payment (with an overpayment warning), see recorded payments, and delete one recorded by mistake. Suggested payments come with a one-tap **Record payment** flow.
+- **Members** — add people by email; remove a member whose net balance is zero and who has no expense or settlement history (the group creator cannot be removed).
+- **CSV export** — download all of a group's expenses as CSV (`id, date, description, category, amountPaise, amountRupees, paidBy, splitType, splits, createdBy, updatedBy`), with RFC 4180 escaping and spreadsheet-formula neutralisation.
+- **Demo data** — `npm run seed` creates four demo users and the "Goa trip" group with three expenses (and refuses to run in production without `--force`).
 
 ![Demo: add an expense, see updated balances and suggested payments](docs/screenshots/demo.gif)
 
@@ -202,7 +192,7 @@ The design doc was the contract: `docs/DESIGN.md` froze the API specification, d
 2. **Phase 1 — three parallel coder agents, each in its own git worktree and branch:** `domain` (pure money, allocate, balances, settle modules + unit/property tests), `backend-core` (Express app, auth, middleware, error handling, route stubs), and `frontend-shell` (Vite + Tailwind SPA shell, auth context, API client, `lib/money.js`, placeholder pages, router).
 3. **Phase 2 — two parallel coder agents, again in worktrees:** `backend-features` (group/expense/settlement models, services, controllers, validators, all group/expense/balance/settlement endpoints, seed script, integration tests) and `frontend-features` (all feature screens, forms, hooks and component tests), filling in the stubs handed over by Phase 1 without editing the files that mount them.
 4. **Review on every branch:** a read-only `reviewer` agent checked each branch against the design doc before merge. I read every diff, merged to `main` as each branch went green, and recorded three lines per merge in [`docs/NOTES.md`](docs/NOTES.md) (what it does, one design choice and why, one thing checked by hand).
-5. **Phase 3 — stretch features after deployment:** two more parallel worktree agents, `backend-stretch` and `frontend-stretch`, built F11–F13 (expense categories and totals, zero-net member removal, CSV export), each followed by a reviewer pass and its own merge notes in [`docs/NOTES.md`](docs/NOTES.md).
+5. **Phase 3 — extra features after deployment:** two more parallel worktree agents, `backend-stretch` and `frontend-stretch`, built the extra features (expense categories and totals, zero-net member removal, CSV export), each followed by a reviewer pass and its own merge notes in [`docs/NOTES.md`](docs/NOTES.md).
 
 **What worked.**
 
@@ -249,7 +239,7 @@ Frigga asks for 3–5 documented Code0 activities: what it did, what I checked m
 
 | Field                | Entry                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| When / Code0 feature | 2026-12-16/17 · Bug Hunter specialist — post-fix root-cause analysis of the F12 member-removal bug (fix already merged in d74fa9b)                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| When / Code0 feature | 2026-12-16/17 · Bug Hunter specialist — post-fix root-cause analysis of the member-removal bug (fix already merged in d74fa9b)                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Task                 | Find the cause of the member-removal balance bug (a zero-net member referenced by old expenses or settlements could be removed, after which edits or deletes broke the zero-sum invariant and old expense edits returned 422 `INVALID_PARTICIPANT`); write a failing test first, then confirm the fix passes.                                                                                                                                                                                                                                                                                           |
 | Prompt               | Summary of the bug report given to Code0: symptom plus repro (group of A, B, C; C pays an expense split equally among A, B and C; A and B each settle with C so all nets are 0; remove C; delete the expense; balances show A and B owed money with empty transfers and `settled: true`); trace `removeMember`, balance aggregation, `computeNet` and settle; explain why invariant 3 breaks; propose the minimal fix and add a failing regression test in `server/tests/integration/groups.test.js`.                                                                                                   |
 | Result               | Root cause found: `balanceService.computeGroupNets` feeds only current member ids to `computeNet`, so the removed member's −20,000 paise is omitted after the expense is deleted while the two settlements still add +10,000 each to A and B; with no debtors `settle.js` emits no transfers and `settled` (`transfers.length === 0`) reports true. The fix guard (`MEMBER_HAS_HISTORY`, commit `d74fa9b`) was already in the checkout; the regression test was updated to the reported amounts. Full write-up: [`docs/code0/member-removal-balance-bug.md`](docs/code0/member-removal-balance-bug.md). |
@@ -441,7 +431,7 @@ The screenshots in this README were captured on the live app with the seeded dem
 - **Transactions and shared rate-limit store:** a MongoDB transaction or version guard for member removal, and a shared store (e.g. Redis) for rate limits across instances.
 - **Jest/glob upgrade:** upgrade Jest when the transitive dev-only `glob` advisory has a fixed release.
 - **Shared money package:** a `@hisaab/core` package for the money functions used by both client and server.
-- **More expense features:** monthly charts and receipt photos (a non-goal for this submission); expense categories (F11) and CSV export (F13) are now implemented.
+- **More expense features:** monthly charts and receipt photos (a non-goal for this submission).
 - **Live updates:** WebSockets or server-sent events when another member adds an expense.
 - **UPI deep links** for "Pay ₹800 to Aarav" on each suggested transfer.
 
