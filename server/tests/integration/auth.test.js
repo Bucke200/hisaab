@@ -60,6 +60,35 @@ describe('environment validation', () => {
       parseEnv({ NODE_ENV: 'test', RATE_LIMIT_IP_HOPS: '0' }),
     ).toThrow(/RATE_LIMIT_IP_HOPS/);
   });
+
+  it('validates JWT_EXPIRES_IN durations and JWT_SECRET byte length', () => {
+    const base = {
+      NODE_ENV: 'production',
+      MONGODB_URI: 'mongodb://127.0.0.1:27017/hisaab',
+    };
+
+    expect(() =>
+      parseEnv({
+        ...base,
+        JWT_SECRET: 'a'.repeat(32),
+        JWT_EXPIRES_IN: 'garbage',
+      }),
+    ).toThrow(/JWT_EXPIRES_IN/);
+
+    const ascii = parseEnv({ ...base, JWT_SECRET: 'a'.repeat(32) });
+    expect(ascii.JWT_SECRET).toBe('a'.repeat(32));
+    expect(ascii.JWT_EXPIRES_IN).toBe('7d');
+
+    const multibyte = parseEnv({ ...base, JWT_SECRET: 'é'.repeat(16) });
+    expect(multibyte.JWT_SECRET).toBe('é'.repeat(16));
+
+    expect(() => parseEnv({ ...base, JWT_SECRET: 'a'.repeat(16) })).toThrow(
+      /JWT_SECRET must be at least 32 bytes/,
+    );
+    expect(() => parseEnv({ ...base, JWT_SECRET: 'é'.repeat(15) })).toThrow(
+      /JWT_SECRET must be at least 32 bytes/,
+    );
+  });
 });
 
 describe('POST /api/auth/register', () => {
@@ -133,17 +162,54 @@ describe('POST /api/auth/register', () => {
     );
   });
 
-  it('rejects passwords longer than 72 characters', async () => {
-    const res = await createAgent()
+  it('rejects passwords over 72 UTF-8 bytes', async () => {
+    const ascii = await createAgent()
       .post('/api/auth/register')
       .send({
         name: 'Aarav',
         email: 'long@example.com',
         password: 'a'.repeat(73),
       });
+    expect(ascii.status).toBe(400);
+    expect(ascii.body.error.code).toBe('VALIDATION_ERROR');
+
+    const multibyte = await createAgent()
+      .post('/api/auth/register')
+      .send({
+        name: 'Aarav',
+        email: 'multibyte@example.com',
+        password: 'é'.repeat(37),
+      });
+    expect(multibyte.status).toBe(400);
+    expect(multibyte.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('accepts a password of exactly 72 UTF-8 bytes', async () => {
+    const res = await createAgent()
+      .post('/api/auth/register')
+      .send({
+        name: 'Aarav',
+        email: 'exact-bytes@example.com',
+        password: 'é'.repeat(36),
+      });
+
+    expect(res.status).toBe(201);
+  });
+
+  it('rejects an email longer than 254 characters', async () => {
+    const res = await createAgent()
+      .post('/api/auth/register')
+      .send({
+        name: 'Aarav',
+        email: `${'a'.repeat(288)}@example.com`,
+        password: 'password123',
+      });
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(res.body.error.details).toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: 'body.email' })]),
+    );
   });
 });
 
@@ -200,6 +266,18 @@ describe('POST /api/auth/login', () => {
     expect(wrongPassword.body.error.message).toBe(
       unknownEmail.body.error.message,
     );
+  });
+
+  it('rejects a login password over 72 UTF-8 bytes with 400', async () => {
+    const res = await createAgent()
+      .post('/api/auth/login')
+      .send({
+        email: 'aarav@example.com',
+        password: 'é'.repeat(37),
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 });
 
@@ -376,6 +454,7 @@ describe('GET /api/health', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ status: 'ok', db: 'up' });
+    expect(res.headers['cache-control']).toBe('no-store');
   });
 
   it('returns 503 when the database is disconnected', async () => {
@@ -410,6 +489,22 @@ describe('error handling', () => {
 
     expect(res.status).toBe(413);
     expect(res.body.error.code).toBe('PAYLOAD_TOO_LARGE');
+  });
+
+  it('returns 415 UNSUPPORTED_MEDIA_TYPE for an unsupported charset', async () => {
+    const res = await request(app)
+      .post('/api/auth/login')
+      .set('X-Requested-With', 'hisaab')
+      .set('Content-Type', 'application/json; charset=utf-7')
+      .send('{"email":"aarav@example.com","password":"password123"}');
+
+    expect(res.status).toBe(415);
+    expect(res.body).toEqual({
+      error: {
+        code: 'UNSUPPORTED_MEDIA_TYPE',
+        message: 'Unsupported media type',
+      },
+    });
   });
 
   it('returns 404 ROUTE_NOT_FOUND for an unknown route', async () => {

@@ -437,7 +437,13 @@ describe('GET /api/groups/:groupId/settlements', () => {
       created[0].id,
     ]);
 
-    for (const query of ['limit=51', 'page=0', 'page=abc']) {
+    for (const query of [
+      'limit=51',
+      'page=0',
+      'page=abc',
+      'page=1000001',
+      'page=1e300',
+    ]) {
       const invalid = await agent.get(
         `/api/groups/${group._id}/settlements?${query}`,
       );

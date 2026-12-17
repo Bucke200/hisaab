@@ -3,6 +3,8 @@ import jwt from 'jsonwebtoken';
 import env from '../config/env.js';
 import { ApiError } from '../utils/ApiError.js';
 
+const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
 function sendError(res, status, code, message, details, stack) {
   const error = { code, message };
   if (details !== undefined) error.details = details;
@@ -59,6 +61,19 @@ export function errorHandler(error, req, res, next) {
     );
   }
 
+  if (
+    error?.type === 'charset.unsupported' ||
+    error?.type === 'encoding.unsupported' ||
+    error?.status === 415
+  ) {
+    return sendError(
+      res,
+      415,
+      'UNSUPPORTED_MEDIA_TYPE',
+      'Unsupported media type',
+    );
+  }
+
   if (error?.name === 'ValidationError') {
     const details = Object.values(error.errors ?? {}).map((item) => ({
       path: item.path,
@@ -81,7 +96,12 @@ export function errorHandler(error, req, res, next) {
     return sendError(res, 409, 'EMAIL_TAKEN', 'Email is already registered');
   }
 
-  const requestId = req.get('X-Request-Id') || randomUUID();
+  const headerRequestId = req.get('X-Request-Id');
+  const requestId =
+    typeof headerRequestId === 'string' &&
+    REQUEST_ID_PATTERN.test(headerRequestId)
+      ? headerRequestId
+      : randomUUID();
   console.error(`[${requestId}] ${req.method} ${req.originalUrl}`, error);
 
   const stack = env.NODE_ENV === 'production' ? undefined : error?.stack;

@@ -332,6 +332,55 @@ describe('POST /api/groups/:groupId/expenses', () => {
     expect(withValue.body.error.code).toBe('VALIDATION_ERROR');
   });
 
+  it('rejects exact split participant values above ₹1 crore', async () => {
+    const { aarav, group, agent } = await setupGroup();
+    for (const value of [2_000_000_000, 1e308]) {
+      const res = await postExpense(agent, group, {
+        description: 'Hotel',
+        amountPaise: 150000,
+        paidBy: id(aarav),
+        splitType: 'exact',
+        participants: [{ user: id(aarav), value }],
+      });
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+      expect(res.body.error.details).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ path: 'body.participants.0.value' }),
+        ]),
+      );
+    }
+  });
+
+  it('rejects impossible calendar dates and accepts real leap and non-leap dates', async () => {
+    const { aarav, group, agent } = await setupGroup();
+
+    for (const date of ['2026-02-30T00:00:00Z', '2026-02-29T00:00:00Z']) {
+      const res = await postExpense(
+        agent,
+        group,
+        equalPayload([aarav], { date }),
+      );
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+      expect(res.body.error.details).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ path: 'body.date' }),
+        ]),
+      );
+    }
+
+    for (const date of ['2024-02-29T00:00:00Z', '2026-02-28T00:00:00Z']) {
+      const res = await postExpense(
+        agent,
+        group,
+        equalPayload([aarav], { date }),
+      );
+      expect(res.status).toBe(201);
+      expect(res.body.date).toBe(new Date(date).toISOString());
+    }
+  });
+
   it('validates amounts, descriptions, split types, dates and empty participants', async () => {
     const { aarav, group, agent } = await setupGroup();
     const cases = [
@@ -547,7 +596,14 @@ describe('GET /api/groups/:groupId/expenses', () => {
 
   it('validates page and limit query parameters', async () => {
     const { group, agent } = await setupGroup();
-    for (const query of ['limit=51', 'page=0', 'page=abc', 'limit=0']) {
+    for (const query of [
+      'limit=51',
+      'page=0',
+      'page=abc',
+      'limit=0',
+      'page=1000001',
+      'page=1e300',
+    ]) {
       const res = await agent.get(`/api/groups/${group._id}/expenses?${query}`);
       expect(res.status).toBe(400);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
@@ -1107,6 +1163,108 @@ describe('GET /api/groups/:groupId/expenses/export', () => {
       '',
     ].join(',');
     expect(res.text).toBe(`${CSV_HEADER}\r\n${expectedRow}`);
+  });
+
+  it('neutralises spreadsheet formulas in descriptions and leaves normal text unchanged', async () => {
+    const { aarav, group, agent } = await setupGroup();
+    const olderDate = new Date(Date.now() - 2 * HOUR_MS).toISOString();
+    const newerDate = new Date(Date.now() - HOUR_MS).toISOString();
+
+    const normal = await postExpense(
+      agent,
+      group,
+      equalPayload([aarav], { description: 'Normal dinner', date: olderDate }),
+    );
+    expect(normal.status).toBe(201);
+
+    const formula = await postExpense(
+      agent,
+      group,
+      equalPayload([aarav], {
+        description: '=HYPERLINK("http://evil","click")',
+        date: newerDate,
+      }),
+    );
+    expect(formula.status).toBe(201);
+
+    const res = await agent.get(`/api/groups/${group._id}/expenses/export`);
+    expect(res.status).toBe(200);
+    const expectedRows = [
+      [
+        formula.body.id,
+        newerDate,
+        '"\'=HYPERLINK(""http://evil"",""click"")"',
+        '',
+        '120000',
+        '1200.00',
+        'Aarav',
+        'equal',
+        'Aarav:1200.00',
+        'Aarav',
+        '',
+      ].join(','),
+      [
+        normal.body.id,
+        olderDate,
+        'Normal dinner',
+        '',
+        '120000',
+        '1200.00',
+        'Aarav',
+        'equal',
+        'Aarav:1200.00',
+        'Aarav',
+        '',
+      ].join(','),
+    ];
+    expect(res.text).toBe([CSV_HEADER, ...expectedRows].join('\r\n'));
+  });
+
+  it('neutralises formula-like member names in paidBy, splits and createdBy', async () => {
+    const { user: mallory } = await createUser({
+      name: '=Mallory',
+      email: 'mallory@example.com',
+    });
+    const { user: eve } = await createUser({
+      name: '@Eve',
+      email: 'eve@example.com',
+    });
+    const group = await createGroup({
+      name: 'Formula names',
+      creator: mallory,
+      members: [eve],
+    });
+    const agent = createAuthedAgent(mallory);
+    const date = new Date(Date.now() - HOUR_MS).toISOString();
+
+    const created = await postExpense(agent, group, {
+      description: 'Plain dinner',
+      amountPaise: 10000,
+      paidBy: id(eve),
+      splitType: 'equal',
+      participants: [{ user: id(eve) }, { user: id(mallory) }],
+      date,
+    });
+    expect(created.status).toBe(201);
+
+    const res = await agent.get(`/api/groups/${group._id}/expenses/export`);
+    expect(res.status).toBe(200);
+    const lines = res.text.split('\r\n');
+    expect(lines).toHaveLength(2);
+    const expectedRow = [
+      created.body.id,
+      date,
+      'Plain dinner',
+      '',
+      '10000',
+      '100.00',
+      "'@Eve",
+      'equal',
+      "'@Eve:50.00; =Mallory:50.00",
+      "'=Mallory",
+      '',
+    ].join(',');
+    expect(lines[1]).toBe(expectedRow);
   });
 
   it('returns only the header for an empty group and falls back to the group slug', async () => {

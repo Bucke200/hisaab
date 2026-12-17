@@ -12,8 +12,14 @@ export const envSchema = z.object({
   MONGODB_URI: z.string().trim().min(1, 'MONGODB_URI is required'),
   JWT_SECRET: z
     .string()
-    .min(32, 'JWT_SECRET must be at least 32 characters long'),
-  JWT_EXPIRES_IN: z.string().trim().min(1).default('7d'),
+    .refine((value) => Buffer.byteLength(value, 'utf8') >= 32, {
+      message: 'JWT_SECRET must be at least 32 bytes long',
+    }),
+  JWT_EXPIRES_IN: z
+    .string()
+    .trim()
+    .regex(/^\d+(ms|s|m|h|d)$/, 'JWT_EXPIRES_IN must be a duration like 7d')
+    .default('7d'),
   RATE_LIMIT_IP_SOURCE: z.string().trim().min(1).default('ip'),
   RATE_LIMIT_IP_HOPS: z.coerce.number().int().min(1).default(1),
 });

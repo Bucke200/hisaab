@@ -56,8 +56,13 @@ function formatRupees(amountPaise) {
   return `${Math.trunc(amountPaise / 100)}.${String(amountPaise % 100).padStart(2, '0')}`;
 }
 
-function escapeCsvField(value) {
-  const text = value === null || value === undefined ? '' : String(value);
+const FORMULA_START_PATTERN = /^[=+\-@\t\r]/;
+
+function escapeCsvField(value, neutraliseFormula = false) {
+  let text = value === null || value === undefined ? '' : String(value);
+  if (neutraliseFormula && FORMULA_START_PATTERN.test(text)) {
+    text = `'${text}`;
+  }
   if (/[",\r\n]/.test(text)) {
     return `"${text.replace(/"/g, '""')}"`;
   }
@@ -76,20 +81,23 @@ function serializeExpenseCsvRow(expense) {
   const splits = expense.splits
     .map((split) => `${split.user.name}:${formatRupees(split.amountPaise)}`)
     .join('; ');
-  return [
-    expense._id,
-    expense.date.toISOString(),
-    expense.description,
-    expense.category ?? '',
-    expense.amountPaise,
-    formatRupees(expense.amountPaise),
-    expense.paidBy.name,
-    expense.splitType,
-    splits,
-    expense.createdBy.name,
-    expense.updatedBy ? expense.updatedBy.name : '',
-  ]
-    .map(escapeCsvField)
+  const fields = [
+    [expense._id, false],
+    [expense.date.toISOString(), false],
+    [expense.description, true],
+    [expense.category ?? '', false],
+    [expense.amountPaise, false],
+    [formatRupees(expense.amountPaise), false],
+    [expense.paidBy.name, true],
+    [expense.splitType, false],
+    [splits, true],
+    [expense.createdBy.name, true],
+    [expense.updatedBy ? expense.updatedBy.name : '', true],
+  ];
+  return fields
+    .map(([value, neutraliseFormula]) =>
+      escapeCsvField(value, neutraliseFormula),
+    )
     .join(',');
 }
 

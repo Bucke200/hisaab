@@ -26,7 +26,12 @@ export const addMemberSchema = z.object({
     groupId: objectIdSchema,
   }),
   body: z.object({
-    email: z.string().trim().toLowerCase().email('Invalid email address'),
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .max(254, 'Email must be at most 254 characters')
+      .email('Invalid email address'),
   }),
 });
 

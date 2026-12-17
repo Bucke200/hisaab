@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import Expense from '../models/Expense.js';
 import Group from '../models/Group.js';
 import Settlement from '../models/Settlement.js';
@@ -63,6 +64,42 @@ export async function getGroup(group) {
   return serializeGroup(group);
 }
 
+function findGroupWithAddedMember(groupId, userId) {
+  return Group.findOneAndUpdate(
+    {
+      _id: groupId,
+      members: mongoose.trusted({ $ne: userId }),
+      [`members.${MAX_MEMBERS - 1}`]: mongoose.trusted({ $exists: false }),
+    },
+    { $push: { members: userId } },
+    { new: true, runValidators: true },
+  ).populate(GROUP_POPULATE);
+}
+
+async function throwAddMemberConflict(groupId, userId) {
+  const fresh = await Group.findById(groupId);
+  if (!fresh) {
+    throw new ApiError(404, 'GROUP_NOT_FOUND', 'Group not found');
+  }
+  const isMember = fresh.members.some(
+    (memberId) => String(memberId) === String(userId),
+  );
+  if (isMember) {
+    throw new ApiError(
+      409,
+      'ALREADY_MEMBER',
+      'User is already a member of this group',
+    );
+  }
+  if (fresh.members.length >= MAX_MEMBERS) {
+    throw new ApiError(
+      422,
+      'GROUP_FULL',
+      'Group cannot have more than 50 members',
+    );
+  }
+}
+
 export async function addMember(group, email) {
   const user = await User.findOne({ email });
   if (!user) {
@@ -72,27 +109,17 @@ export async function addMember(group, email) {
       'No account found with that email',
     );
   }
-  const isMember = group.members.some(
-    (memberId) => String(memberId) === String(user._id),
-  );
-  if (isMember) {
-    throw new ApiError(
-      409,
-      'ALREADY_MEMBER',
-      'User is already a member of this group',
-    );
+
+  let updated = await findGroupWithAddedMember(group._id, user._id);
+  if (!updated) {
+    await throwAddMemberConflict(group._id, user._id);
+    updated = await findGroupWithAddedMember(group._id, user._id);
+    if (!updated) {
+      await throwAddMemberConflict(group._id, user._id);
+      throw new Error('Could not add member after concurrent group updates');
+    }
   }
-  if (group.members.length >= MAX_MEMBERS) {
-    throw new ApiError(
-      422,
-      'GROUP_FULL',
-      'Group cannot have more than 50 members',
-    );
-  }
-  group.members.push(user._id);
-  await group.save();
-  await group.populate(GROUP_POPULATE);
-  return serializeGroup(group);
+  return serializeGroup(updated);
 }
 
 export async function removeMember(group, userId) {

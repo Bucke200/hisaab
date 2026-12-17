@@ -4,7 +4,10 @@ const emailSchema = z
   .string()
   .trim()
   .toLowerCase()
+  .max(254, 'Email must be at most 254 characters')
   .email('Invalid email address');
+
+const withinBcryptByteLimit = (value) => Buffer.byteLength(value, 'utf8') <= 72;
 
 export const registerBodySchema = z.object({
   name: z
@@ -16,12 +19,19 @@ export const registerBodySchema = z.object({
   password: z
     .string()
     .min(8, 'Password must be at least 8 characters')
-    .max(72, 'Password must be at most 72 characters'),
+    .refine(withinBcryptByteLimit, {
+      message: 'Password must be at most 72 bytes',
+    }),
 });
 
 export const loginBodySchema = z.object({
   email: emailSchema,
-  password: z.string().min(1, 'Password is required'),
+  password: z
+    .string()
+    .min(1, 'Password is required')
+    .refine(withinBcryptByteLimit, {
+      message: 'Password must be at most 72 bytes',
+    }),
 });
 
 export const registerSchema = z.object({ body: registerBodySchema });

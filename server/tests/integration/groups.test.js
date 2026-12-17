@@ -311,6 +311,15 @@ describe('POST /api/groups/:groupId/members', () => {
     expect(invalid.body.error.details).toEqual([
       expect.objectContaining({ path: 'body.email' }),
     ]);
+
+    const tooLong = await agent
+      .post(`/api/groups/${group._id}/members`)
+      .send({ email: `${'a'.repeat(255)}@example.com` });
+    expect(tooLong.status).toBe(400);
+    expect(tooLong.body.error.code).toBe('VALIDATION_ERROR');
+    expect(tooLong.body.error.details).toEqual([
+      expect.objectContaining({ path: 'body.email' }),
+    ]);
   });
 
   it('returns 404 GROUP_NOT_FOUND when a non-member tries to add someone', async () => {
@@ -348,6 +357,39 @@ describe('POST /api/groups/:groupId/members', () => {
     const fetched = await agent.get(`/api/groups/${group._id}`);
     expect(fetched.status).toBe(200);
     expect(fetched.body.members).toHaveLength(50);
+  }, 30000);
+
+  it('serialises concurrent adds at the 50-member limit', async () => {
+    const { user: creator } = await createUser({
+      name: 'Creator',
+      email: 'creator@example.com',
+    });
+    const others = await createUsers(50);
+    const group = await createGroup({
+      name: 'Big group',
+      creator,
+      members: others.slice(0, 48),
+    });
+    const agent = createAuthedAgent(creator);
+
+    const responses = await Promise.all([
+      agent
+        .post(`/api/groups/${group._id}/members`)
+        .send({ email: others[48].email }),
+      agent
+        .post(`/api/groups/${group._id}/members`)
+        .send({ email: others[49].email }),
+    ]);
+    expect(responses.map((res) => res.status).sort((a, b) => a - b)).toEqual([
+      201, 422,
+    ]);
+
+    const fetched = await agent.get(`/api/groups/${group._id}`);
+    expect(fetched.status).toBe(200);
+    expect(fetched.body.members).toHaveLength(50);
+    expect(new Set(fetched.body.members.map((member) => member.id)).size).toBe(
+      50,
+    );
   }, 30000);
 });
 
