@@ -16,24 +16,59 @@ function formatDate(iso) {
   return dateFormatter.format(parsed);
 }
 
+function describeNetEffect(myNet) {
+  if (myNet > 0) {
+    return {
+      text: `You are owed ${formatPaise(myNet)} for this`,
+      className: 'text-emerald-700',
+    };
+  }
+  if (myNet < 0) {
+    return {
+      text: `You owe ${formatPaise(-myNet)} for this`,
+      className: 'text-red-700',
+    };
+  }
+  return { text: 'No balance change', className: 'text-slate-600' };
+}
+
 export default function ExpenseRow({
   groupId,
   expense,
   currentUserId,
   onDelete,
 }) {
-  const myShare = (expense.splits ?? [])
-    .filter((split) => (split.user?.id ?? split.user) === currentUserId)
-    .reduce((sum, split) => sum + (split.amountPaise ?? 0), 0);
+  const amountPaise = expense.amountPaise ?? 0;
+  const payerId = expense.paidBy?.id ?? expense.paidBy;
+  const isPayer = Boolean(currentUserId) && payerId === currentUserId;
+  const mySplits = (expense.splits ?? []).filter(
+    (split) =>
+      Boolean(currentUserId) &&
+      (split.user?.id ?? split.user) === currentUserId,
+  );
+  const isParticipant = mySplits.length > 0;
+  const myShare = mySplits.reduce(
+    (sum, split) => sum + (split.amountPaise ?? 0),
+    0,
+  );
+  const myNet = (isPayer ? amountPaise : 0) - myShare;
   const payerName = expense.paidBy?.name ?? 'Unknown';
+  const metadataLine = [
+    formatDate(expense.date),
+    `${isPayer ? 'You' : payerName} paid ${formatPaise(amountPaise)}`,
+    isParticipant ? `Your share ${formatPaise(myShare)}` : 'Not in split',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const netEffect = describeNetEffect(myNet);
   const editedBy = expense.updatedBy?.name;
   const categoryLabel = expense.category
     ? (CATEGORY_LABELS[expense.category] ?? expense.category)
     : null;
 
   return (
-    <li className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
-      <div className="min-w-0">
+    <li className="flex items-start justify-between gap-3 px-4 py-3">
+      <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <p className="truncate text-sm font-medium text-slate-900">
             {expense.description}
@@ -44,9 +79,9 @@ export default function ExpenseRow({
             </span>
           )}
         </div>
-        <p className="mt-0.5 text-xs text-slate-500">
-          {formatDate(expense.date)} · Paid by {payerName} · Your share{' '}
-          {formatPaise(myShare)}
+        <p className="mt-0.5 text-xs text-slate-500">{metadataLine}</p>
+        <p className={`mt-0.5 text-xs font-medium ${netEffect.className}`}>
+          {netEffect.text}
         </p>
         {editedBy && (
           <p className="mt-0.5 text-xs text-slate-500">edited by {editedBy}</p>
@@ -54,7 +89,7 @@ export default function ExpenseRow({
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1.5">
         <p className="text-sm font-semibold text-slate-900">
-          {formatPaise(expense.amountPaise)}
+          {formatPaise(amountPaise)}
         </p>
         <div className="flex items-center gap-3">
           <Link
