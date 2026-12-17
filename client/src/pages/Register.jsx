@@ -79,6 +79,16 @@ export default function Register() {
     return <Navigate to={next} replace />;
   }
 
+  function clearFieldError(field) {
+    setFieldErrors((previous) => {
+      if (!previous[field]) return previous;
+      const next = { ...previous };
+      delete next[field];
+      return next;
+    });
+    setFormError('');
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
     const errors = {};
@@ -162,7 +172,10 @@ export default function Register() {
               autoComplete="name"
               maxLength={50}
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => {
+                setName(event.target.value);
+                clearFieldError('name');
+              }}
               aria-invalid={Boolean(fieldErrors.name)}
               aria-describedby={
                 fieldErrors.name ? 'register-name-error' : undefined
@@ -189,7 +202,10 @@ export default function Register() {
               type="email"
               autoComplete="email"
               value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                clearFieldError('email');
+              }}
               aria-invalid={Boolean(fieldErrors.email)}
               aria-describedby={
                 fieldErrors.email ? 'register-email-error' : undefined
@@ -219,7 +235,10 @@ export default function Register() {
               type="password"
               autoComplete="new-password"
               value={password}
-              onChange={(event) => setPassword(event.target.value)}
+              onChange={(event) => {
+                setPassword(event.target.value);
+                clearFieldError('password');
+              }}
               aria-invalid={Boolean(fieldErrors.password)}
               aria-describedby={
                 fieldErrors.password

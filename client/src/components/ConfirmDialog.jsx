@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { useFocusTrap } from '../hooks/useFocusTrap.js';
 import Spinner from './Spinner.jsx';
 
 export default function ConfirmDialog({
@@ -12,6 +13,9 @@ export default function ConfirmDialog({
   onConfirm,
   onCancel,
 }) {
+  const dialogRef = useRef(null);
+  useFocusTrap(open, dialogRef);
+
   useEffect(() => {
     if (!open) return undefined;
     function handleKeyDown(event) {
@@ -31,6 +35,7 @@ export default function ConfirmDialog({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 py-6">
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
@@ -48,7 +53,6 @@ export default function ConfirmDialog({
             type="button"
             onClick={onCancel}
             disabled={pending}
-            autoFocus
             className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500 disabled:opacity-50"
           >
             {cancelLabel}

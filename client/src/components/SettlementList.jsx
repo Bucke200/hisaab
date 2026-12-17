@@ -3,6 +3,8 @@ import { useDeleteSettlement } from '../hooks/useSettlements.js';
 import { formatPaise } from '../lib/money.js';
 import ConfirmDialog from './ConfirmDialog.jsx';
 import EmptyState from './EmptyState.jsx';
+import ErrorCard from './ErrorCard.jsx';
+import Spinner from './Spinner.jsx';
 
 const dateFormatter = new Intl.DateTimeFormat('en-IN', {
   day: 'numeric',
@@ -18,12 +20,25 @@ function formatDate(iso) {
   return dateFormatter.format(parsed);
 }
 
-export default function SettlementList({ groupId, settlements = [], onToast }) {
+export default function SettlementList({
+  groupId,
+  settlements = [],
+  total,
+  isLoadingMore = false,
+  canLoadMore = false,
+  onLoadMore,
+  error = null,
+  onRetry,
+  onToast,
+}) {
   const deleteMutation = useDeleteSettlement(groupId);
   const [pendingDelete, setPendingDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
   if (settlements.length === 0) {
+    if (error) {
+      return <ErrorCard error={error} onRetry={onRetry} />;
+    }
     return <EmptyState description="No payments recorded yet." />;
   }
 
@@ -94,6 +109,32 @@ export default function SettlementList({ groupId, settlements = [], onToast }) {
           );
         })}
       </ul>
+
+      {error && <ErrorCard error={error} onRetry={onRetry} className="mt-3" />}
+
+      {typeof total === 'number' && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-slate-500">
+            Showing {settlements.length} of {total}
+          </p>
+          {canLoadMore && (
+            <button
+              type="button"
+              onClick={onLoadMore}
+              disabled={isLoadingMore}
+              className="inline-flex items-center rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isLoadingMore && (
+                <Spinner
+                  label="Loading more payments"
+                  className="mr-2 h-4 w-4"
+                />
+              )}
+              Load more
+            </button>
+          )}
+        </div>
+      )}
 
       <ConfirmDialog
         open={Boolean(pendingDelete)}

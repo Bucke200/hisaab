@@ -21,7 +21,7 @@ import Spinner from '../components/Spinner.jsx';
 import Toast from '../components/Toast.jsx';
 import { useBalances } from '../hooks/useBalances.js';
 import { useGroup, useRemoveMember } from '../hooks/useGroups.js';
-import { useSettlements } from '../hooks/useSettlements.js';
+import { useSettlementPages } from '../hooks/useSettlements.js';
 
 const TABS = [
   { key: 'expenses', label: 'Expenses' },
@@ -101,11 +101,11 @@ function ExpensesTab({ groupId, currentUserId, showToast }) {
 
 function BalancesTab({ groupId, showToast }) {
   const balancesQuery = useBalances(groupId);
-  const settlementsQuery = useSettlements(groupId);
+  const settlementsQuery = useSettlementPages(groupId);
   const [paymentSuggestion, setPaymentSuggestion] = useState(null);
 
   const balances = balancesQuery.data;
-  const settlements = settlementsQuery.data?.items ?? [];
+  const settlements = settlementsQuery.items;
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
@@ -166,22 +166,33 @@ function BalancesTab({ groupId, showToast }) {
             Recorded payments
           </h2>
           <div className="mt-3">
-            {settlementsQuery.isPending && (
+            {settlementsQuery.isLoading && (
               <ListSkeleton label="Loading recorded payments" rows={2} />
             )}
-            {!settlementsQuery.isPending && settlementsQuery.isError && (
-              <ErrorCard
-                error={settlementsQuery.error}
-                onRetry={settlementsQuery.refetch}
-              />
-            )}
-            {!settlementsQuery.isPending && !settlementsQuery.isError && (
-              <SettlementList
-                groupId={groupId}
-                settlements={settlements}
-                onToast={showToast}
-              />
-            )}
+            {!settlementsQuery.isLoading &&
+              settlementsQuery.isError &&
+              settlements.length === 0 && (
+                <ErrorCard
+                  error={settlementsQuery.error}
+                  onRetry={settlementsQuery.refetch}
+                />
+              )}
+            {!settlementsQuery.isLoading &&
+              (settlements.length > 0 || !settlementsQuery.isError) && (
+                <SettlementList
+                  groupId={groupId}
+                  settlements={settlements}
+                  total={settlementsQuery.total}
+                  isLoadingMore={settlementsQuery.isLoadingMore}
+                  canLoadMore={settlementsQuery.canLoadMore}
+                  onLoadMore={settlementsQuery.loadMore}
+                  error={
+                    settlementsQuery.isError ? settlementsQuery.error : null
+                  }
+                  onRetry={settlementsQuery.refetch}
+                  onToast={showToast}
+                />
+              )}
           </div>
         </section>
       </div>

@@ -20,7 +20,7 @@ import {
 import {
   useCreateSettlement,
   useDeleteSettlement,
-  useSettlements,
+  useSettlementPages,
 } from './useSettlements.js';
 
 const api = vi.hoisted(() => ({
@@ -148,17 +148,100 @@ describe('query hooks', () => {
     );
     expect(queryClient.getQueryData(['balances', 'g1'])).toBeDefined();
 
-    const settlementsHook = renderHook(() => useSettlements('g1'), {
+    const settlementsHook = renderHook(() => useSettlementPages('g1'), {
       wrapper,
     });
     await waitFor(() =>
-      expect(settlementsHook.result.current.isSuccess).toBe(true),
+      expect(settlementsHook.result.current.isLoading).toBe(false),
     );
     expect(api.settlements.listSettlements).toHaveBeenCalledWith('g1', {
       page: 1,
       limit: 50,
     });
-    expect(queryClient.getQueryData(['settlements', 'g1'])).toBeDefined();
+    expect(queryClient.getQueryData(['settlements', 'g1', 1])).toBeDefined();
+  });
+
+  it('loads additional settlement pages past 50 with per-page keys', async () => {
+    const pageItems = (offset, count) =>
+      Array.from({ length: count }, (_, index) => ({
+        id: `s${offset + index + 1}`,
+      }));
+    api.settlements.listSettlements.mockImplementation((_groupId, { page }) =>
+      Promise.resolve(
+        page === 1
+          ? {
+              items: pageItems(0, 50),
+              page: 1,
+              limit: 50,
+              total: 60,
+            }
+          : {
+              items: pageItems(50, 10),
+              page: 2,
+              limit: 50,
+              total: 60,
+            },
+      ),
+    );
+    const { queryClient, wrapper } = setup();
+    const { result } = renderHook(() => useSettlementPages('g1'), { wrapper });
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.items).toHaveLength(50);
+    expect(result.current.total).toBe(60);
+    expect(result.current.hasMore).toBe(true);
+    expect(result.current.canLoadMore).toBe(true);
+    expect(queryClient.getQueryData(['settlements', 'g1', 1])).toBeDefined();
+    expect(queryClient.getQueryData(['settlements', 'g1', 2])).toBeUndefined();
+
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.items).toHaveLength(60));
+    expect(api.settlements.listSettlements).toHaveBeenCalledWith('g1', {
+      page: 2,
+      limit: 50,
+    });
+    expect(result.current.items.map((item) => item.id)).toContain('s60');
+    expect(result.current.total).toBe(60);
+    expect(result.current.hasMore).toBe(false);
+    expect(result.current.canLoadMore).toBe(false);
+    expect(queryClient.getQueryData(['settlements', 'g1', 2])).toBeDefined();
+  });
+
+  it('does not load more settlement pages while a page is in error', async () => {
+    api.settlements.listSettlements.mockImplementation((_groupId, { page }) => {
+      if (page === 1) {
+        return Promise.resolve({
+          items: Array.from({ length: 50 }, (_, index) => ({
+            id: `s${index + 1}`,
+          })),
+          page: 1,
+          limit: 50,
+          total: 60,
+        });
+      }
+      return Promise.reject(new Error('Page failed'));
+    });
+    const { queryClient, wrapper } = setup();
+    const { result } = renderHook(() => useSettlementPages('g1'), { wrapper });
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.hasMore).toBe(true);
+
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(api.settlements.listSettlements).toHaveBeenCalledWith('g1', {
+      page: 2,
+      limit: 50,
+    });
+    expect(result.current.error?.message).toBe('Page failed');
+    expect(result.current.canLoadMore).toBe(false);
+
+    act(() => result.current.loadMore());
+    expect(api.settlements.listSettlements).not.toHaveBeenCalledWith('g1', {
+      page: 3,
+      limit: 50,
+    });
+    expect(queryClient.getQueryData(['settlements', 'g1', 3])).toBeUndefined();
   });
 
   it('loads additional expense pages with per-page keys', async () => {

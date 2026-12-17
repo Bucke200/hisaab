@@ -791,7 +791,7 @@ The client is a Vite React SPA with six routes. Auth state lives in one React co
   - percentage: a percent input per participant, plus "X% left", and the computed rupee share beside each.
 - **MoneyInput:** text input with `inputMode="decimal"`, parses with `parseRupees`, shows the field error.
 - **BalanceList:** each member's net, sorted owed-most first.
-- **SettleUpList:** each suggested transfer "Diya pays Aarav ₹800.00" with Record payment; "Everyone is settled up" when empty. Below it, **SettlementList** shows recorded payments newest first (who paid whom, amount, date, note), each with a Delete button that asks for confirmation.
+- **SettleUpList:** each suggested transfer "Diya pays Aarav ₹800.00" with Record payment; "Everyone is settled up" when empty. Below it, **SettlementList** shows recorded payments newest first (who paid whom, amount, date, note), each with a Delete button that asks for confirmation; Load more for pagination past 50 payments.
 - **RecordPaymentDialog:** from, to, amount prefilled from the suggestion, editable, optional note. If the amount is more than the payer currently owes, it warns "₹X more than Diya owes; her balance will flip to owed" and asks to confirm.
 - **MemberList / AddMemberForm:** names and emails; add by email.
 - **Shared:** Spinner, EmptyState, ErrorCard (with Retry), ConfirmDialog, Toast.
@@ -799,7 +799,7 @@ The client is a Vite React SPA with six routes. Auth state lives in one React co
 ### State management
 
 - **AuthContext:** `{ user, status, login, register, logout }`. JavaScript never holds the token; on start it calls `/auth/me`, and the cookie decides whether that returns the user or 401.
-- **Server state (TanStack Query):** query keys `['groups']`, `['group', groupId]`, `['expenses', groupId, page]`, `['balances', groupId]`, `['settlements', groupId]`.
+- **Server state (TanStack Query):** query keys `['groups']`, `['group', groupId]`, `['expenses', groupId, page]`, `['balances', groupId]`, `['settlements', groupId, page]`.
 - **Invalidation after mutations:**
 
 | Mutation | Invalidates |

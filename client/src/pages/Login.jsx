@@ -89,6 +89,16 @@ export default function Login() {
 
   const showExpired = Boolean(sessionExpired || location.state?.sessionExpired);
 
+  function clearFieldError(field) {
+    setFieldErrors((previous) => {
+      if (!previous[field]) return previous;
+      const next = { ...previous };
+      delete next[field];
+      return next;
+    });
+    setFormError('');
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
     const errors = {};
@@ -166,7 +176,10 @@ export default function Login() {
               type="email"
               autoComplete="email"
               value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                clearFieldError('email');
+              }}
               aria-invalid={Boolean(fieldErrors.email)}
               aria-describedby={
                 fieldErrors.email ? 'login-email-error' : undefined
@@ -193,7 +206,10 @@ export default function Login() {
               type="password"
               autoComplete="current-password"
               value={password}
-              onChange={(event) => setPassword(event.target.value)}
+              onChange={(event) => {
+                setPassword(event.target.value);
+                clearFieldError('password');
+              }}
               aria-invalid={Boolean(fieldErrors.password)}
               aria-describedby={
                 fieldErrors.password ? 'login-password-error' : undefined

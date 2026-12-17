@@ -82,4 +82,93 @@ describe('SettlementList', () => {
     render(<SettlementList groupId="g1" settlements={[]} />);
     expect(screen.getByText('No payments recorded yet.')).toBeInTheDocument();
   });
+
+  it('shows pagination progress and calls onLoadMore for the next page', async () => {
+    const user = userEvent.setup();
+    const onLoadMore = vi.fn();
+    const pageOne = Array.from({ length: 50 }, (_, index) => ({
+      id: `s${index + 1}`,
+      from: { id: 'a', name: 'Aarav' },
+      to: { id: 'b', name: 'Bhavya' },
+      amountPaise: 1000,
+      createdAt: `2026-12-10T10:${String(index).padStart(2, '0')}:00.000Z`,
+    }));
+    const { rerender } = render(
+      <SettlementList
+        groupId="g1"
+        settlements={pageOne}
+        total={60}
+        canLoadMore
+        onLoadMore={onLoadMore}
+      />,
+    );
+
+    expect(screen.getByText('Showing 50 of 60')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <SettlementList
+        groupId="g1"
+        settlements={pageOne}
+        total={60}
+        canLoadMore
+        isLoadingMore
+        onLoadMore={onLoadMore}
+      />,
+    );
+    expect(screen.getByRole('button', { name: /Load more/ })).toBeDisabled();
+
+    const allSixty = [
+      ...pageOne,
+      ...Array.from({ length: 10 }, (_, index) => ({
+        id: `s${index + 51}`,
+        from: { id: 'a', name: 'Aarav' },
+        to: { id: 'b', name: 'Bhavya' },
+        amountPaise: 1000,
+        createdAt: `2026-12-09T10:${String(index).padStart(2, '0')}:00.000Z`,
+      })),
+    ];
+    rerender(
+      <SettlementList
+        groupId="g1"
+        settlements={allSixty}
+        total={60}
+        canLoadMore={false}
+      />,
+    );
+    expect(screen.getByText('Showing 60 of 60')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Load more' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows an error card and hides Load more when a later page fails', async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+    const pageOne = Array.from({ length: 50 }, (_, index) => ({
+      id: `s${index + 1}`,
+      from: { id: 'a', name: 'Aarav' },
+      to: { id: 'b', name: 'Bhavya' },
+      amountPaise: 1000,
+      createdAt: `2026-12-10T10:${String(index).padStart(2, '0')}:00.000Z`,
+    }));
+    render(
+      <SettlementList
+        groupId="g1"
+        settlements={pageOne}
+        total={60}
+        canLoadMore={false}
+        error={new Error('Page failed')}
+        onRetry={onRetry}
+      />,
+    );
+
+    expect(screen.getByText('Page failed')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Load more' }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
 });

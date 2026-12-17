@@ -17,3 +17,11 @@ Reviewed the merged frontend feature implementation in the current `main` checko
 **Verdict: merge after fixes.**
 
 Screenshot: activity-5.png.
+
+## Follow-up (2026-12-17)
+
+All three findings were addressed in the fix commit after this review:
+
+- **Settlement history pagination:** `useSettlementPages` loads per-page keys `['settlements', groupId, page]` (50 per page), and `SettlementList` shows "Showing X of Y" with Load more; a failed page keeps Retry and blocks Load more, with tests for page 2 past 50.
+- **Dialog focus:** shared `useFocusTrap` traps Tab/Shift+Tab inside `ConfirmDialog` and `RecordPaymentDialog` and restores focus to the previously focused element on close/unmount, with keyboard tests.
+- **Stale auth field errors:** `Login` and `Register` clear the edited field's error (preserving other field errors) when its input changes, with tests.

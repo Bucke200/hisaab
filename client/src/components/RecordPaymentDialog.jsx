@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useFocusTrap } from '../hooks/useFocusTrap.js';
 import { useCreateSettlement } from '../hooks/useSettlements.js';
 import { formatPaise, parseRupees } from '../lib/money.js';
 import MoneyInput from './MoneyInput.jsx';
@@ -52,6 +53,8 @@ export default function RecordPaymentDialog({
   const [formError, setFormError] = useState('');
   const [overpayConfirmed, setOverpayConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const dialogRef = useRef(null);
+  useFocusTrap(open, dialogRef);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -146,6 +149,7 @@ export default function RecordPaymentDialog({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 py-6">
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="record-payment-title"

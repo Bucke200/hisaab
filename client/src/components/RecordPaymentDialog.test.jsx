@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import RecordPaymentDialog from './RecordPaymentDialog.jsx';
@@ -40,6 +41,27 @@ function renderDialog(overrides = {}) {
     />,
   );
   return { onClose, onRecorded };
+}
+
+function RecordPaymentHarness() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open record payment
+      </button>
+      {open && (
+        <RecordPaymentDialog
+          open
+          groupId="g1"
+          suggestion={SUGGESTION}
+          members={MEMBERS}
+          onClose={() => setOpen(false)}
+          onRecorded={() => setOpen(false)}
+        />
+      )}
+    </div>
+  );
 }
 
 describe('RecordPaymentDialog', () => {
@@ -105,5 +127,55 @@ describe('RecordPaymentDialog', () => {
       }),
     );
     expect(onRecorded).toHaveBeenCalledWith({ id: 's1' });
+  });
+
+  it('traps focus inside the dialog, wraps Tab, and restores focus on close', async () => {
+    const user = userEvent.setup();
+    render(<RecordPaymentHarness />);
+    const trigger = screen.getByRole('button', {
+      name: 'Open record payment',
+    });
+
+    await user.click(trigger);
+    const dialog = screen.getByRole('dialog');
+    const from = within(dialog).getByLabelText('From');
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+    const submit = within(dialog).getByRole('button', {
+      name: 'Record payment',
+    });
+    expect(from).toHaveFocus();
+
+    await user.tab({ shift: true });
+    expect(submit).toHaveFocus();
+
+    await user.tab();
+    expect(from).toHaveFocus();
+
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    expect(submit).toHaveFocus();
+    await user.tab();
+    expect(from).toHaveFocus();
+
+    await user.click(cancel);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('closes with Escape and restores focus to the trigger', async () => {
+    const user = userEvent.setup();
+    render(<RecordPaymentHarness />);
+    const trigger = screen.getByRole('button', {
+      name: 'Open record payment',
+    });
+
+    await user.click(trigger);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 });

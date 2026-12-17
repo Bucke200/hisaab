@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   useExpenseTotals: vi.fn(),
   useExpensePages: vi.fn(),
   useDeleteExpense: vi.fn(),
-  useSettlements: vi.fn(),
+  useSettlementPages: vi.fn(),
   removeMemberMutate: vi.fn(),
   apiGet: vi.fn(),
   apiPost: vi.fn(),
@@ -58,7 +58,7 @@ vi.mock('../hooks/useBalances.js', () => ({
 }));
 
 vi.mock('../hooks/useSettlements.js', () => ({
-  useSettlements: mocks.useSettlements,
+  useSettlementPages: mocks.useSettlementPages,
   useCreateSettlement: vi.fn(),
   useDeleteSettlement: vi.fn(),
 }));
@@ -157,11 +157,18 @@ describe('GroupDetail', () => {
     mocks.useDeleteExpense.mockReset();
     mocks.useDeleteExpense.mockReturnValue({ mutateAsync: vi.fn() });
 
-    mocks.useSettlements.mockReset();
-    mocks.useSettlements.mockReturnValue({
-      isPending: false,
+    mocks.useSettlementPages.mockReset();
+    mocks.useSettlementPages.mockReturnValue({
+      items: [],
+      total: 0,
+      isLoading: false,
+      isLoadingMore: false,
+      isFetching: false,
       isError: false,
-      data: { items: [] },
+      error: null,
+      hasMore: false,
+      canLoadMore: false,
+      loadMore: vi.fn(),
       refetch: vi.fn(),
     });
 
@@ -362,6 +369,72 @@ describe('GroupDetail', () => {
       expect(mocks.removeMemberMutate).toHaveBeenCalledWith('u2'),
     );
     expect(await screen.findByText('Member removed')).toBeInTheDocument();
+  });
+
+  it('wires paginated recorded payments in the Balances tab', async () => {
+    const user = userEvent.setup();
+    const loadMore = vi.fn();
+    const pageOne = Array.from({ length: 50 }, (_, index) => ({
+      id: `s${index + 1}`,
+      from: { id: 'u1', name: 'Aarav' },
+      to: { id: 'u2', name: 'Bhavya' },
+      amountPaise: 1000,
+      createdAt: `2026-12-10T10:${String(index).padStart(2, '0')}:00.000Z`,
+    }));
+    mocks.useSettlementPages.mockReturnValue({
+      items: pageOne,
+      total: 60,
+      isLoading: false,
+      isLoadingMore: false,
+      isFetching: false,
+      isError: false,
+      error: null,
+      hasMore: true,
+      canLoadMore: true,
+      loadMore,
+      refetch: vi.fn(),
+    });
+    renderGroupDetail('/groups/g1?tab=balances');
+
+    expect(mocks.useSettlementPages).toHaveBeenCalledWith('g1');
+    expect(screen.getByText('Showing 50 of 60')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(loadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps recorded payments visible and shows Retry when a later page fails', async () => {
+    const user = userEvent.setup();
+    const refetch = vi.fn();
+    mocks.useSettlementPages.mockReturnValue({
+      items: [
+        {
+          id: 's1',
+          from: { id: 'u1', name: 'Aarav' },
+          to: { id: 'u2', name: 'Bhavya' },
+          amountPaise: 1000,
+          createdAt: '2026-12-10T10:00:00.000Z',
+        },
+      ],
+      total: 60,
+      isLoading: false,
+      isLoadingMore: false,
+      isFetching: false,
+      isError: true,
+      error: new Error('Page failed'),
+      hasMore: true,
+      canLoadMore: false,
+      loadMore: vi.fn(),
+      refetch,
+    });
+    renderGroupDetail('/groups/g1?tab=balances');
+
+    expect(screen.getByText('Aarav paid Bhavya')).toBeInTheDocument();
+    expect(screen.getByText('Page failed')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Load more' }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 
   it('navigates to My groups when the current user removes themselves', async () => {
