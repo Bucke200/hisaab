@@ -26,8 +26,9 @@ function labelForCategory(category) {
 export default function CategoryTotals({ groupId }) {
   const { data, isPending, isError, error, refetch } =
     useExpenseTotals(groupId);
+  const showError = isError && !data;
 
-  if (!isPending && !isError && (data?.count ?? 0) === 0) {
+  if (!isPending && data && (data.count ?? 0) === 0) {
     return null;
   }
 
@@ -43,8 +44,10 @@ export default function CategoryTotals({ groupId }) {
       </h2>
       <div className="mt-3">
         {isPending && <CategoryTotalsSkeleton />}
-        {!isPending && isError && <ErrorCard error={error} onRetry={refetch} />}
-        {!isPending && !isError && buckets.length > 0 && (
+        {!isPending && showError && (
+          <ErrorCard error={error} onRetry={refetch} />
+        )}
+        {!isPending && !showError && buckets.length > 0 && (
           <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
             {buckets.map((bucket) => {
               const label = labelForCategory(bucket.category);

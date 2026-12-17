@@ -88,4 +88,23 @@ describe('CategoryTotals', () => {
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps showing cached totals when a background refetch fails', () => {
+    mocks.useExpenseTotals.mockReturnValue(
+      totalsResult({
+        isError: true,
+        error: new Error('Totals failed'),
+        data: {
+          totalPaise: 150000,
+          count: 2,
+          categories: [{ category: 'food', totalPaise: 150000, count: 2 }],
+        },
+      }),
+    );
+    render(<CategoryTotals groupId="g1" />);
+
+    expect(screen.getByText('Food & drink')).toBeInTheDocument();
+    expect(screen.getByText('₹1,500.00')).toBeInTheDocument();
+    expect(screen.queryByText('Totals failed')).not.toBeInTheDocument();
+  });
 });

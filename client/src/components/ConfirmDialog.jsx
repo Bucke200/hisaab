@@ -39,6 +39,7 @@ export default function ConfirmDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
+        aria-describedby={message ? 'confirm-dialog-message' : undefined}
         className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-xl"
       >
         <h2
@@ -47,7 +48,14 @@ export default function ConfirmDialog({
         >
           {title}
         </h2>
-        {message && <p className="mt-2 text-sm text-slate-600">{message}</p>}
+        {message && (
+          <p
+            id="confirm-dialog-message"
+            className="mt-2 text-sm text-slate-600"
+          >
+            {message}
+          </p>
+        )}
         <div className="mt-6 flex justify-end gap-2">
           <button
             type="button"

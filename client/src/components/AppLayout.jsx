@@ -49,7 +49,11 @@ export default function AppLayout() {
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-5xl px-4 py-6">
+      <main
+        tabIndex={-1}
+        data-focus-fallback
+        className="mx-auto max-w-5xl px-4 py-6"
+      >
         <Outlet />
       </main>
     </div>

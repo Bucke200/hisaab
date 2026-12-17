@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useFocusTrap } from '../hooks/useFocusTrap.js';
 import { useCreateGroup } from '../hooks/useGroups.js';
 import Spinner from './Spinner.jsx';
 
@@ -25,6 +26,8 @@ export default function CreateGroupDialog({ open = true, onClose, onCreated }) {
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const dialogRef = useRef(null);
+  useFocusTrap(open, dialogRef);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -74,9 +77,11 @@ export default function CreateGroupDialog({ open = true, onClose, onCreated }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 py-6">
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-group-title"
+        aria-describedby={formError ? 'create-group-error' : undefined}
         className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-xl"
       >
         <h2
@@ -98,7 +103,7 @@ export default function CreateGroupDialog({ open = true, onClose, onCreated }) {
               name="name"
               type="text"
               autoComplete="off"
-              autoFocus
+              data-autofocus
               value={name}
               onChange={(event) => {
                 setName(event.target.value);
@@ -128,6 +133,7 @@ export default function CreateGroupDialog({ open = true, onClose, onCreated }) {
 
           {formError && (
             <div
+              id="create-group-error"
               role="alert"
               className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
             >

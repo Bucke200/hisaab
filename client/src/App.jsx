@@ -10,8 +10,13 @@ import Groups from './pages/Groups.jsx';
 import Login from './pages/Login.jsx';
 import NotFound from './pages/NotFound.jsx';
 import Register from './pages/Register.jsx';
+import { shouldRetryQuery } from './lib/queryRetry.js';
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { retry: shouldRetryQuery },
+  },
+});
 
 class ErrorBoundary extends Component {
   constructor(props) {

@@ -334,10 +334,9 @@ describe('query hooks', () => {
     expect(api.groups.addMember).toHaveBeenCalledWith('g1', {
       email: 'diya@example.com',
     });
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: ['group', 'g1'],
-    });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['groups'] });
+    for (const queryKey of [['group', 'g1'], ['balances', 'g1'], ['groups']]) {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey });
+    }
   });
 
   it('invalidates group, balances and groups after removing a member', async () => {

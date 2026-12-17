@@ -437,6 +437,51 @@ describe('GroupDetail', () => {
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps showing the cached group and balances when background refetches fail', () => {
+    mocks.useGroup.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Group refetch failed'),
+      data: {
+        id: 'g1',
+        name: 'Goa trip',
+        createdBy: { id: 'u1', name: 'Aarav' },
+        members: [
+          { id: 'u1', name: 'Aarav', email: 'aarav@example.com' },
+          { id: 'u2', name: 'Bhavya', email: 'bhavya@example.com' },
+        ],
+      },
+      refetch: vi.fn(),
+    });
+    mocks.useBalances.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Balances refetch failed'),
+      data: {
+        members: [
+          { user: { id: 'u1', name: 'Aarav' }, netPaise: 0 },
+          { user: { id: 'u2', name: 'Bhavya' }, netPaise: 0 },
+        ],
+        transfers: [],
+      },
+      refetch: vi.fn(),
+    });
+    renderGroupDetail('/groups/g1?tab=balances');
+
+    expect(
+      screen.getByRole('heading', { name: 'Goa trip' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Balances' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Aarav')).toBeInTheDocument();
+    expect(screen.getByText('Bhavya')).toBeInTheDocument();
+    expect(screen.queryByText('Group refetch failed')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Balances refetch failed'),
+    ).not.toBeInTheDocument();
+  });
+
   it('navigates to My groups when the current user removes themselves', async () => {
     const user = userEvent.setup();
     mocks.authUser = { id: 'u2', name: 'Bhavya' };

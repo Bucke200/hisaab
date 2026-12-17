@@ -37,6 +37,7 @@ export function useAddMember() {
     onSuccess: (_group, { groupId }) =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: ['group', groupId] }),
+        queryClient.invalidateQueries({ queryKey: ['balances', groupId] }),
         queryClient.invalidateQueries({ queryKey: ['groups'] }),
       ]),
   });
